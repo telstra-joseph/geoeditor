@@ -64,6 +64,8 @@ flowchart TD
     Progress --> B{"File type?"}
 
     B -->|".geojson or .json"| C["Parse JSON into features"]
+    B -->|".gpkg"| GP["Read vector feature tables with SQLite<br/>decode and reproject their geometries"]
+    GP --> K
     B -->|".kml"| D["Worker: parse XML with xmldom<br/>and convert with toGeoJSON"]
     B -->|".kmz or .zip"| E["Open archive with JSZip"]
     B -->|"loose .shp .shx .dbf .prj .cpg"| F["Bundle the parts into a zip"]

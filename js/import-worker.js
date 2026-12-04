@@ -64,6 +64,26 @@ async function run(job) {
   const file = job.file;
   const name = baseName(file.name);
   const extension = file.name.split('.').pop().toLowerCase();
+  if (extension === 'gpkg') {
+    const buffer = await file.arrayBuffer();
+    progress(.25);
+    importScripts('../lib/sql-wasm.js', '../lib/proj4.js', 'geopackage-reader.js');
+    const SQL = await initSqlJs({ locateFile: filename => new URL(`../lib/${filename}`, self.location.href).href });
+    progress(.5);
+    const layers = GeoPackageReader.read(SQL, proj4, buffer);
+    try {
+      for (const layer of layers) {
+        if (layer.error) {
+          postMessage({ type: 'warning', kind: 'error', message: `"${layer.name}": ${layer.error}` });
+        } else {
+          await streamCollection(layer.collection, layer.name, 'geojson', layer.index, layer.total);
+        }
+      }
+    } finally {
+      layers.return();
+    }
+    return;
+  }
   if (extension === 'geojson' || extension === 'json') {
     const text = await file.text();
     progress(.3);
@@ -114,5 +134,5 @@ import('../lib/xmldom.mjs').then(xml => {
   self.DOMParser = xml.DOMParser;
   self.XMLSerializer = xml.XMLSerializer;
   importScripts('../lib/togeojson.js');
-  postMessage({ type: 'ready', protocol: 2 });
+  postMessage({ type: 'ready', protocol: 3 });
 }).catch(error => { throw error; });

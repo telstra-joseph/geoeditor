@@ -2,7 +2,7 @@
 
 **Version 3.9 | November 2026**
 
-A browser-based editor for geospatial files. Load shapefiles, KML, KMZ or GeoJSON, edit shapes and attribute data on a map, then export the result — including QGIS-ready shapefiles with customisable, toggleable symbol styles.
+A browser-based editor for geospatial files. Load shapefiles, KML, KMZ, GeoJSON or GeoPackages, edit shapes and attribute data on a map, then export the result — including QGIS-ready shapefiles with customisable, toggleable symbol styles.
 
 Imported files and edits are processed locally in your browser, not uploaded to a server. There is no build step. Basemap tiles and the Doto heading font are fetched from external services. Address search sends typed queries and the visible map center to Esri's online autocomplete service after a 200ms pause; imported layer data is not sent. Typing at least three characters offers up to two address completions, prioritizing nearby matches and limiting completions to Australia while viewing the Australian region. Selecting a completion resolves that exact address. Enter or the search icon still performs a worldwide address search biased toward the map center.
 
@@ -11,7 +11,8 @@ See [FLOWCHART.md](./FLOWCHART.md) for diagrams of how the app works.
 ## Features
 
 ### Import
-- Zipped shapefiles (`.zip`), loose `.shp` / `.shx` / `.dbf` / `.prj` / `.cpg` files, `.kml`, `.kmz`, `.geojson` and `.json`.
+- Zipped shapefiles (`.zip`), loose `.shp` / `.shx` / `.dbf` / `.prj` / `.cpg` files, `.kml`, `.kmz`, `.geojson`, `.json` and GeoPackages (`.gpkg`).
+- GeoPackage import opens each vector feature table as a separate editable layer, using the table's display name when available. Serve the app over HTTP(S) to use it: the background worker reads the database into memory and converts supported coordinate systems to WGS84. Raster tiles, attribute-only tables and layers with curved geometries are not imported. For an unsupported CRS, reproject the layer to EPSG:4326 in QGIS before importing. GeoPackage export is not supported.
 - Choose **New layer → Upload layer**, click or tap the empty map's import prompt, or drag and drop files anywhere on the page.
 - Multiple files and multiple layers per file are supported.
 - Every upload, including small files selected through **New layer → Upload layer**, immediately shows a dotted loading bar with a file count ("1 file" or "1 of 2 files") and the current filename. Layer construction checks its time budget after each feature and yields about every 8ms so the browser can repaint and handle **Cancel**, rather than waiting for a fixed-size batch. **Cancel** stops the remaining files in that import and removes layers from the unfinished file, while keeping existing layers and files already completed. Active file reads are aborted and background workers are terminated; fallback processing stops at its next cancellation checkpoint. A single complex feature or synchronous parsing step must finish before the browser can handle a click.
@@ -220,6 +221,7 @@ Retained native geometry groups were compared with the committed renderer using 
 | [js/gpu-renderer.js](./js/gpu-renderer.js) | WebGL drawing backend with Leaflet interactions and automatic Canvas fallback |
 | [js/import-core.js](./js/import-core.js) | Shared feature normalization, field inference and coordinate validation |
 | [js/import-worker.js](./js/import-worker.js) | Background import processing with acknowledged feature batches |
+| [js/geopackage-reader.js](./js/geopackage-reader.js) | Read GeoPackage vector tables and convert their geometries to longitude/latitude |
 | [js/background-tasks.js](./js/background-tasks.js) | Worker startup, fallback, cancellation and cleanup for processing jobs |
 | [js/processing-worker.js](./js/processing-worker.js) | Background masking, export generation/compression, and table queries |
 | [js/layer-mask.js](./js/layer-mask.js) | Shared mask union and geometry clipping for workers and local fallback |
@@ -239,6 +241,8 @@ Retained native geometry groups were compared with the committed renderer using 
 - [PixiJS 7.4.3](https://pixijs.com/) - bundled WebGL geometry rendering
 - [Leaflet-Geoman](https://geoman.io/leaflet-geoman) — drawing and editing tools
 - [shp.js](https://github.com/calvinmetcalf/shapefile-js) — shapefile reading
+- [sql.js](https://github.com/sql-js/sql.js) (1.14.1) — browser SQLite for GeoPackage import
+- [Proj4js](https://github.com/proj4js/proj4js) (2.20.2) — GeoPackage coordinate transformation
 - [toGeoJSON](https://github.com/mapbox/togeojson) — KML conversion
 - [JSZip](https://stuk.github.io/jszip/) — zip reading and writing
 - [Lucide](https://lucide.dev/) - interface icons

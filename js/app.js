@@ -3812,7 +3812,7 @@
 
   /* ---------- import ---------- */
   let importQueue = Promise.resolve();
-  const IMPORT_WORKER_PROTOCOL = 2;
+  const IMPORT_WORKER_PROTOCOL = 3;
   let importWorkersEnabled = typeof Worker === 'function' && /^https?:$/.test(new URL(document.baseURI).protocol);
   const paintImport = async (signal) => {
     signal.throwIfAborted();
@@ -4094,10 +4094,11 @@
     const signal = context.signal;
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     const name = baseName(file.name);
-    if (file.size >= 1024 * 1024 || ext === 'zip' || ext === 'kmz' || ext === 'kml') {
+    if (file.size >= 1024 * 1024 || ext === 'zip' || ext === 'kmz' || ext === 'kml' || ext === 'gpkg') {
       const threaded = await loadImportWorker({ file }, report, context);
       if (threaded) return threaded.layer;
     }
+    if (ext === 'gpkg') throw new Error('GeoPackage import requires a background worker. Open Geo Editor through a local or hosted web server and try again.');
     if (ext === 'kml') return loadKmlText(await readImportFile(file, false, report, signal), name, 'kml', report, context);
     if (ext === 'geojson' || ext === 'json') {
       const text = await readImportFile(file, false, report, signal);

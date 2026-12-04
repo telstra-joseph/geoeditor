@@ -9,6 +9,7 @@
   <pre id="results"></pre>
   <script src="../lib/jszip.js"></script>
   <script src="../lib/togeojson.js"></script>
+  <script src="../lib/sql-wasm.js"></script>
   <script src="../js/shapefile-writer.js"></script>
   <script src="../js/import-core.js"></script>
   <script>
@@ -35,7 +36,7 @@
 
     function runJob(job, onFeatures) {
       return new Promise((resolve, reject) => {
-        const worker = new Worker('../js/import-worker.js?protocol=2');
+        const worker = new Worker('../js/import-worker.js?protocol=3');
         const output = { layers: [], batches: [], warnings: [], kmlConversions: 0 };
         let current = null;
         const finish = error => {
@@ -78,6 +79,116 @@
       const zip = new JSZip();
       entries.forEach(entry => zip.file(entry.name, entry.data));
       return new File([await zip.generateAsync({ type: 'arraybuffer' })], name);
+    }
+
+    async function geoPackageFixture(rasterOnly = false) {
+      const SQL = await initSqlJs({ locateFile: name => `../lib/${name}` });
+      const db = new SQL.Database();
+      const header = (size, srs, flags) => {
+        const view = new DataView(new ArrayBuffer(size));
+        view.setUint16(0, 0x4750);
+        view.setUint8(3, flags);
+        view.setInt32(4, srs, (flags & 1) !== 0);
+        return view;
+      };
+      try {
+        db.run(`PRAGMA application_id = 1196444487;
+          CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, identifier TEXT);
+          CREATE TABLE gpkg_spatial_ref_sys (srs_id INTEGER PRIMARY KEY, organization TEXT, organization_coordsys_id INTEGER, definition TEXT);
+          INSERT INTO gpkg_contents VALUES ('tiles', 'tiles', 'Raster');
+          INSERT INTO gpkg_spatial_ref_sys VALUES (3857, 'EPSG', 3857, 'undefined'), (4326, 'EPSG', 4326, 'undefined');`);
+        if (!rasterOnly) {
+          db.run(`CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT, srs_id INTEGER);
+            INSERT INTO gpkg_contents VALUES ('areas', 'features', 'Areas'), ('broken', 'features', 'Broken'),
+              ('places "west"', 'features', 'Places'), ('unsupported', 'features', 'Unsupported CRS');
+            INSERT INTO gpkg_geometry_columns VALUES ('areas', 'shape', 4326), ('broken', 'shape', 4326),
+              ('places "west"', 'shape', 3857), ('unsupported', 'shape', -1);
+            CREATE TABLE areas (fid INTEGER PRIMARY KEY, shape BLOB, label TEXT);
+            CREATE TABLE broken (shape BLOB);
+            INSERT INTO broken VALUES (x'47500001E6100000');
+            CREATE TABLE unsupported (shape BLOB);
+            CREATE TABLE "places ""west""" (fid INTEGER PRIMARY KEY, shape BLOB, label TEXT, rank REAL, extra TEXT);`);
+          const point = header(8 + 5 + 24, 3857, 1);
+          point.setUint8(8, 1);
+          point.setUint32(9, 1001, true);
+          point.setFloat64(13, 111319.49079327357, true);
+          point.setFloat64(21, 111325.1428663851, true);
+          point.setFloat64(29, 42, true);
+          db.run('INSERT INTO "places ""west""" VALUES (9007199254740993, ?, ?, 7.5, NULL), (2, NULL, ?, 0, NULL)',
+            [new Uint8Array(point.buffer), 'Lookout', 'Empty']);
+          const polygon = header(8 + 32 + 13 + 4 * 16, 4326, 2);
+          [149, 150, -35, -34].forEach((value, i) => polygon.setFloat64(8 + i * 8, value));
+          polygon.setUint32(41, 3);
+          polygon.setUint32(45, 1);
+          polygon.setUint32(49, 4);
+          [149, -35, 150, -35, 150, -34, 149, -35].forEach((value, i) => polygon.setFloat64(53 + i * 8, value));
+          db.run('INSERT INTO areas VALUES (1, ?, ?)', [new Uint8Array(polygon.buffer), 'Reserve']);
+        }
+        return new File([db.export()], 'fixture.GPKG');
+      } finally {
+        db.close();
+      }
+    }
+
+    async function testGeoPackageImport() {
+      await test('GeoPackage imports valid vector tables, attributes and projected coordinates while reporting bad layers', async () => {
+        const output = await runJob({ file: await geoPackageFixture() });
+        const [areas, places] = output.layers;
+        assert(output.layers.map(layer => layer.name).join() === 'Areas,Places', 'Feature tables were not imported separately');
+        assert(areas.features[0].geometry.coordinates[0].map(point => point.join()).join(';') === '149,-35;150,-35;150,-34;149,-35', 'Big-endian polygon or envelope was misread');
+        const feature = places.features[0];
+        assert(Math.abs(feature.geometry.coordinates[0] - 1) < 1e-8 && Math.abs(feature.geometry.coordinates[1] - 1) < 1e-8 && feature.geometry.coordinates[2] === 42, 'Projected Point Z is incorrect');
+        assert(feature.properties.fid === '9007199254740993' && feature.properties.label === 'Lookout' && feature.properties.rank === 7.5 && feature.properties.extra === null && !('shape' in feature.properties), 'Attributes were lost or rounded');
+        assert(places.metadata.skipped === 1 && output.warnings.length === 2, 'Null geometry or unusable layers not reported');
+        assert(output.warnings.some(warning => /Broken.*Truncated/.test(warning.message)) && output.warnings.some(warning => /Unsupported CRS.*Undefined spatial reference/.test(warning.message)), 'Wrong layer errors');
+      });
+      await test('Raster-only and invalid GeoPackages report distinct errors', async () => {
+        for (const [file, expected] of [[await geoPackageFixture(true), /no vector feature layers/], [new File(['bad'], 'invalid.gpkg'), /Not a valid GeoPackage/]]) {
+          let message = '';
+          try { await runJob({ file }); } catch (error) { message = error.message; }
+          assert(expected.test(message), `Expected ${expected}, got "${message}"`);
+        }
+      });
+      await test('GeoPackage upload populates editable layers and the attribute table', () => withEditor(async (host, doc) => {
+        const input = doc.getElementById('fileInput');
+        assert(input.accept.split(',').includes('.gpkg'), 'File picker does not accept GeoPackage files');
+        const files = new DataTransfer();
+        files.items.add(await geoPackageFixture());
+        input.files = files.files;
+        input.dispatchEvent(new Event('change'));
+        const app = host.__geoEditor;
+        for (let i = 0; i < 200 && doc.getElementById('tableTitle').textContent !== 'Places'; i++) await pause();
+        assert(app.state.layers.map(layer => layer.name).join() === 'Areas,Places', 'Upload did not add both vector tables');
+        assert(app.state.active?.name === 'Places' && [...doc.querySelectorAll('#tableWrap tbody input')].some(cell => cell.value === 'Lookout'), 'Imported attributes did not appear in the table');
+      }));
+    }
+
+    async function withLargeFileWorker(run) {
+      const worker = new Worker('../js/large-file-worker.js');
+      const pending = new Map();
+      const datasets = new Set();
+      let next = 0;
+      worker.onmessage = ({ data }) => {
+        if (data.progress) return;
+        const request = pending.get(data.id);
+        if (!request) return;
+        pending.delete(data.id);
+        clearTimeout(request.timer);
+        if (data.error) request.reject(new Error(data.error)); else request.resolve(data.result);
+      };
+      worker.onerror = event => pending.forEach(request => { clearTimeout(request.timer); request.reject(new Error(event.message)); });
+      const call = (action, options = {}) => new Promise((resolve, reject) => {
+        const id = ++next;
+        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`OPFS ${action} timed out`)); }, 90000);
+        pending.set(id, { resolve: value => { if (action === 'import') datasets.add(value.id); resolve(value); }, reject, timer });
+        worker.postMessage({ id, action, ...options });
+      });
+      try { return await run(call); }
+      finally {
+        for (const dataset of datasets) await call('remove', { dataset }).catch(() => {});
+        pending.forEach(request => clearTimeout(request.timer));
+        worker.terminate();
+      }
     }
 
     const groupedKml = '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Grouped labels</name><Style id="label"><IconStyle><scale>0</scale></IconStyle><LabelStyle><color>800000ff</color><scale>1.5</scale></LabelStyle></Style><Style id="none"><LabelStyle><scale>0</scale></LabelStyle></Style><Folder><name>Zones</name><Placemark><name>Footprint</name><Polygon><outerBoundaryIs><LinearRing><coordinates>148,-36 150,-36 150,-34 148,-34 148,-36</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark><Folder><name>Labels</name><Placemark><name>B</name><styleUrl>#label</styleUrl><Point><coordinates>149,-35</coordinates></Point></Placemark><Placemark><name>1</name><MultiGeometry><Point><coordinates>149.5,-35</coordinates></Point><Point><coordinates>149.7,-35</coordinates></Point></MultiGeometry></Placemark></Folder></Folder><Folder><name>Labels</name><visibility>0</visibility><Placemark><name>F</name><Point><coordinates>149,-34.5</coordinates></Point></Placemark></Folder><Folder><name>Empty</name></Folder><Placemark><name>E</name><styleUrl>#none</styleUrl><Point><coordinates>149,-35.5</coordinates></Point></Placemark><Placemark><name>A</name><Polygon><outerBoundaryIs><LinearRing><coordinates>150,-36 151,-36 151,-35 150,-35 150,-36</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Document></kml>';
@@ -133,6 +244,7 @@
     }
 
     (async () => {
+      await testGeoPackageImport();
       await test('Processing workers preserve mask, export and table results and terminate after each job', () => withEditor(async host => {
         const NativeWorker = host.Worker;
         const tasks = [];
@@ -511,8 +623,8 @@
         let posted = 0;
         host.Worker = class {
           constructor(url) {
-            assert(new URL(url).searchParams.get('protocol') === '2', 'Import worker URL does not distinguish protocol versions');
-            host.setTimeout(() => this.onmessage?.({ data: { type: 'ready' } }), 0);
+            assert(new URL(url).searchParams.get('protocol') === '3', 'Import worker URL does not distinguish protocol versions');
+            host.setTimeout(() => this.onmessage?.({ data: { type: 'ready', protocol: 2 } }), 0);
           }
           postMessage() { posted++; }
           terminate() { terminated++; }
