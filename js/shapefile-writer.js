@@ -232,7 +232,6 @@
     '\r': '&#13;', '\n': '&#10;', '\t': '&#9;',
   }[c]));
 
-  const legendCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
   const emptyLegendValue = (value) => value === null || value === undefined || value === '';
   function compareLegendValues(a, b, numeric) {
     if (numeric) {
@@ -240,7 +239,7 @@
       const second = Number(b);
       return first === second ? 0 : first < second ? -1 : 1;
     }
-    return legendCollator.compare(String(a), String(b));
+    return NameSort.compare(a, b);
   }
 
   function qgisCategoryStyle(dbf, field, fam, items, legendSort, declaredTypes, warnings) {

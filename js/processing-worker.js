@@ -2,8 +2,8 @@
 
 const task = new URL(self.location.href).searchParams.get('task');
 if (task === 'mask') importScripts('../lib/turf.min.js', 'layer-mask.js?revision=2');
-else if (task === 'export') importScripts('../lib/jszip.js', 'qgis-style.js', 'shapefile-writer.js', 'export-core.js?revision=2');
-else if (task === 'table') importScripts('table-core.js');
+else if (task === 'export') importScripts('../lib/jszip.js', 'name-sort.js', 'qgis-style.js', 'shapefile-writer.js', 'export-core.js?revision=2');
+else if (task === 'table') importScripts('name-sort.js', 'table-core.js');
 else if (task === 'geometry') importScripts('../lib/turf.min.js', 'geometry-core.js');
 else if (task === 'session') importScripts('../lib/jszip.js', 'session-core.js');
 else throw new Error('Unsupported background task.');

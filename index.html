@@ -288,7 +288,7 @@
             </label>
             <label>Legend sort column
               <select id="shapefileLegendField"></select>
-              <small>Text sorts naturally and case-insensitively; numbers sort numerically. Each category uses its smallest non-empty value in this column. Empty values sort last in both directions; ties keep their original order. The sort column does not need to be exported. Only the legend order changes.</small>
+              <small>Text sorts naturally and case-insensitively. A to Z puts letters and digits before punctuation and symbols at the same position. Each category uses its smallest non-empty value in this column. Empty values sort last in both directions; ties keep their original order. The sort column does not need to be exported. Only the legend order changes.</small>
             </label>
           </div>
           <label>Import QGIS style (.qml)
@@ -355,6 +355,7 @@
   <script src="lib/jszip.js"></script>
   <script src="lib/shp.js"></script>
   <script src="lib/togeojson.js"></script>
+  <script src="js/name-sort.js"></script>
   <script src="js/qgis-style.js"></script>
   <script src="js/shapefile-writer.js"></script>
   <script src="lib/lucide.js"></script>
