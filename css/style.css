@@ -641,12 +641,16 @@ dialog .radio-options input:checked::before { opacity: 1; transform: scale(1); }
 #shapefileStyleStatus.error, .qml-bulk .error { color: #b91c1c; }
 .qml-bulk { margin-bottom: 10px; padding: 6px 10px; border: 1px solid #e5e7eb; border-radius: 6px; background: #f8fafc; }
 .qml-bulk summary { cursor: pointer; font-weight: 600; }
-.qml-bulk [hidden] { display: none !important; }
+.qml-bulk [hidden], .qml-bulk-list label[hidden] { display: none !important; }
 .qml-bulk-body { margin-top: 8px; }
 .qml-bulk-body input[type=search] { width: 100%; margin-bottom: 6px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
 .qml-bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
 .qml-bulk-list { max-height: 150px; overflow: auto; margin-bottom: 10px; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; }
 .qml-bulk-list label, .qml-bulk-row label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; overflow-wrap: anywhere; }
+#polygonColoursValues .polygon-colour-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 3px 0; }
+#polygonColoursValues .polygon-colour-row[hidden], #polygonColoursValues[data-mode="shared"] .polygon-value-colour { display: none; }
+#polygonColoursValues .polygon-value-colour { display: grid; gap: 2px; justify-items: center; font-size: 11px; }
+#polygonColoursValues input[type=color] { width: 36px; height: 28px; padding: 1px; }
 .qml-bulk-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; margin-bottom: 6px; }
 .qml-bulk-row label { justify-content: space-between; }
 .qml-bulk-row label select, .qml-bulk-row label input[type=number] { width: 50%; margin: 0; padding: 4px 30px 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
@@ -750,7 +754,7 @@ dialog menu { display: flex; flex-direction: row-reverse; gap: 8px; padding: 0; 
   #layerList .lmeta { display: contents; }
   #layerList .lmeta > span:first-child { grid-column: -3 / -2; grid-row: 2; align-self: start; min-width: 0; overflow-wrap: anywhere; }
   #layerList .lmeta .spacer { display: none; }
-  #layerList .layer-actions { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 32px); gap: 4px; margin-top: 4px; }
+  #layerList .layer-actions { grid-column: 1 / -1; flex-wrap: wrap; margin-top: 4px; }
   #layerList input[type=checkbox], #layerList input[type=color] { width: 24px; height: 24px; }
   #layerList input[type=checkbox]::after { width: 5px; height: 9px; border-width: 0 2px 2px 0; }
   #layerList .kml-folder-row { grid-template-columns: 32px 24px minmax(0, 1fr) auto 32px; min-height: 32px; }
@@ -823,7 +827,7 @@ dialog menu { display: flex; flex-direction: row-reverse; gap: 8px; padding: 0; 
   #layerList .layer-reorder svg, #layerList .layer-rename svg, #layerList .lmeta button svg, #layerList .kml-folder-row button svg {
     width: 16px; height: 16px; flex-basis: 16px;
   }
-  #layerList .layer-actions { grid-template-columns: repeat(5, 32px); margin-top: 2px; }
+  #layerList .layer-actions { margin-top: 2px; }
   #layerList input[type=checkbox], #layerList input[type=color] { width: 24px; height: 24px; }
   #layerList input[type=checkbox]::after { width: 5px; height: 9px; border-width: 0 2px 2px 0; }
   #layerList .kml-folder-row { grid-template-columns: 32px 24px minmax(0, 1fr) auto 32px; gap: 4px; min-height: 32px; }

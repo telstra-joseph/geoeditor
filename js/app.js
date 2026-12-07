@@ -3228,6 +3228,147 @@
     return handle;
   }
 
+  function stylePolygonsByColumn(lyr) {
+    if (!lyr.fields.length) return toast('Add an attribute column before styling polygons by column.', 'warn');
+    const dlg = $('polygonColoursDlg');
+    const field = $('polygonColoursField');
+    const mode = $('polygonColoursMode');
+    const sharedColours = $('polygonSharedColours');
+    const search = $('polygonColoursSearch');
+    const list = $('polygonColoursValues');
+    const selectShown = $('polygonColoursSelectShown');
+    const assign = $('polygonColoursAssign');
+    const applyButton = $('polygonColoursApply');
+    const colours = [
+      { key: 'stroke', flag: 'bulk-stroke', label: 'Outline', toggle: $('polygonApplyOutline'), input: $('polygonOutlineColour') },
+      { key: 'fill', flag: 'bulk-fill', label: 'Fill', toggle: $('polygonApplyFill'), input: $('polygonFillColour') },
+    ];
+    const polygons = leavesOf(lyr).filter(leaf => leaf instanceof L.Polygon);
+    mode.value = 'per-value';
+    for (const { toggle, input } of colours) {
+      toggle.checked = false;
+      input.value = lyr.color;
+      toggle.onchange = update;
+    }
+    field.replaceChildren(...lyr.fields.map((name, i) => new Option(name, String(i))));
+    let choices = [];
+    function update() {
+      const shared = mode.value === 'shared';
+      const enabled = colours.some(({ toggle }) => toggle.checked);
+      let count = 0;
+      for (const { box, inputs, leaves } of choices) {
+        if (box.checked) count += leaves.length;
+        inputs.forEach((input, i) => { input.disabled = shared || !box.checked || !colours[i].toggle.checked; });
+      }
+      $('polygonColoursCount').textContent = `${count} ${count === 1 ? 'polygon' : 'polygons'} selected`;
+      list.dataset.mode = mode.value;
+      sharedColours.hidden = !shared;
+      colours.forEach(({ toggle, input }) => { input.disabled = !shared || !toggle.checked; });
+      assign.hidden = shared;
+      assign.disabled = applyButton.disabled = !count || !enabled;
+    }
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      for (const { row, text } of choices) row.hidden = !text.toLowerCase().includes(query);
+      selectShown.disabled = !choices.some(({ row }) => !row.hidden);
+    }
+    function buildChoices() {
+      search.value = '';
+      const groups = new Map();
+      const name = lyr.fields[Number(field.value)];
+      for (const leaf of polygons) {
+        const value = leaf.feature.properties[name];
+        const key = value === '' ? null : value ?? null;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(leaf);
+      }
+      choices = Array.from(groups, ([value, leaves]) => {
+        const text = value === null ? '(empty)' : display(value);
+        const row = document.createElement('div');
+        row.className = 'polygon-colour-row';
+        const label = document.createElement('label');
+        label.className = 'polygon-colour-choice';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.onchange = update;
+        label.append(box, `${text} (${leaves.length})`);
+        row.appendChild(label);
+        const inputs = colours.map(({ key, label }) => {
+          const control = document.createElement('label');
+          control.className = 'polygon-value-colour';
+          const input = document.createElement('input');
+          input.type = 'color';
+          input.setAttribute('aria-label', `${label} colour for ${text}`);
+          const current = leaves[0].feature.style?.[key] || lyr.color;
+          input.value = /^#[0-9a-f]{6}$/i.test(current) &&
+            leaves.every(leaf => (leaf.feature.style?.[key] || lyr.color) === current) ? current : lyr.color;
+          control.append(label, input);
+          row.appendChild(control);
+          return input;
+        });
+        return { row, text, box, inputs, leaves };
+      });
+      list.replaceChildren();
+      for (const { row } of choices) list.appendChild(row);
+      filter();
+      update();
+    }
+    field.onchange = buildChoices;
+    mode.onchange = update;
+    search.oninput = filter;
+    selectShown.onclick = () => {
+      for (const { row, box } of choices) if (!row.hidden) box.checked = true;
+      update();
+    };
+    assign.onclick = () => {
+      const selected = choices.filter(({ box }) => box.checked);
+      if (selected.length > 0x1000000) return toast('Too many values to assign distinct RGB colours.', 'error');
+      const palette = QgisStyle.distinctColours(selected.length);
+      selected.forEach(({ inputs }, i) => {
+        inputs.forEach((input, index) => {
+          if (colours[index].toggle.checked) input.value = palette[i];
+        });
+      });
+    };
+    buildChoices();
+    dlg.addEventListener('close', () => {
+      field.onchange = mode.onchange = search.oninput = selectShown.onclick = assign.onclick = null;
+      colours.forEach(({ toggle }) => { toggle.onchange = null; });
+      list.replaceChildren();
+      if (dlg.returnValue !== 'ok') return;
+      const edits = new Map();
+      for (const { box, inputs, leaves } of choices) {
+        if (!box.checked) continue;
+        const entries = colours.flatMap(({ key, flag, input, toggle }, i) => toggle.checked
+          ? [[key, (mode.value === 'shared' ? input : inputs[i]).value], [flag, true]] : []);
+        for (const leaf of leaves) {
+          const style = leaf.feature.style || {};
+          if (entries.some(([key, value]) => style[key] !== value)) {
+            edits.set(leaf, { entries, previous: entries.map(([key]) => [key, style[key]]) });
+          }
+        }
+      }
+      if (!edits.size) return toast('The selected polygons already have those colours.');
+      const apply = (undo) => {
+        for (const [leaf, { entries, previous }] of edits) {
+          const style = { ...leaf.feature.style };
+          for (const [key, value] of undo ? previous : entries) {
+            if (value === undefined) delete style[key];
+            else style[key] = value;
+          }
+          leaf.feature.style = style;
+          restyle(leaf);
+        }
+      };
+      apply(false);
+      recordUndo('polygon colours', () => apply(true), () => apply(false));
+      if (lyr === state.active) renderTable();
+      toast(`Updated colours on ${edits.size} ${edits.size === 1 ? 'polygon' : 'polygons'}.`);
+    }, { once: true });
+    dlg.returnValue = 'cancel';
+    dlg.showModal();
+  }
+
   function renderLayers() {
     const ul = $('layerList');
     ul.replaceChildren();
@@ -3286,6 +3427,9 @@
         iconButton('LocateFixed', 'Zoom to layer', () => zoomToLayer(lyr)),
         iconButton('VenetianMask', 'Mask layer', () => maskLayer(lyr)),
         iconButton('ChartNoAxesCombined', 'Analyze layer', () => analyzeLayer(lyr)),
+        ...(leavesOf(lyr).some(leaf => leaf instanceof L.Polygon)
+          ? [iconButton('Palette', 'Style polygons by column', () => stylePolygonsByColumn(lyr))]
+          : []),
         downloadButton,
         iconButton('Trash2', 'Delete layer', () => deleteLayer(lyr))
       );
@@ -3536,6 +3680,92 @@
   let tableController = null;
   let tableRequest = 0;
 
+  function parseClipboardRows(text) {
+    const cells = /"((?:[^"]|"")*)"(?=[\t\r\n]|$)|([^\t\r\n]*)/y;
+    const rows = [];
+    let row = [];
+    while (true) {
+      const cell = cells.exec(text);
+      row.push(cell[1] === undefined ? cell[2] : cell[1].replace(/""/g, '"'));
+      const end = cells.lastIndex;
+      if (text[end] === '\t') {
+        cells.lastIndex++;
+      } else {
+        rows.push(row);
+        cells.lastIndex += text.startsWith('\r\n', end) ? 2 : 1;
+        if (cells.lastIndex >= text.length) return rows;
+        row = [];
+      }
+    }
+  }
+
+  function pasteAttributeCells(event, lyr, items, startRow, startColumn) {
+    const text = event.clipboardData?.getData('text/plain');
+    if (!text || !/[\t\r\n]/.test(text)) return;
+    const rows = parseClipboardRows(text);
+    const width = rows[0].length;
+    if (rows.length === 1 && width === 1 && !/[\t\r\n]/.test(rows[0][0])) return;
+    event.preventDefault();
+    if (rows.some(row => row.length !== width)) {
+      toast('Paste a rectangular block of cells from Excel. No cells changed.', 'error');
+      return;
+    }
+    if (startRow + rows.length > items.length || startColumn + width > lyr.fields.length) {
+      toast('The pasted block does not fit in the remaining rows or columns of this table view. No cells changed.', 'error');
+      return;
+    }
+
+    const edits = new Map();
+    let count = 0;
+    for (const [rowOffset, row] of rows.entries()) {
+      const rowIndex = startRow + rowOffset;
+      const leaf = items[rowIndex];
+      const properties = leaf.feature.properties;
+      const changes = [];
+      for (const [columnOffset, text] of row.entries()) {
+        const field = lyr.fields[startColumn + columnOffset];
+        const type = lyr.types[field] || 'string';
+        const parsed = parseValue(type, text);
+        if (!parsed.ok) {
+          toast(`Row ${rowIndex + 1}, field “${field}”: not a valid ${type}. No cells changed.`, 'error');
+          return;
+        }
+        const previous = properties[field];
+        if (!Object.is(previous, parsed.v)) {
+          changes.push({ field, previous, existed: Object.hasOwn(properties, field), value: parsed.v });
+        }
+      }
+      if (changes.length) {
+        edits.set(leaf, changes);
+        count += changes.length;
+      }
+    }
+
+    const input = event.target;
+    input.value = display(items[startRow].feature.properties[lyr.fields[startColumn]]);
+    if (pendingAttributeEdit?.input === input) pendingAttributeEdit = null;
+    if (!count) {
+      updateUndoButton();
+      toast('The pasted values already match the table.');
+      return;
+    }
+    const apply = (undo) => {
+      for (const [leaf, changes] of edits) {
+        const properties = leaf.feature.properties;
+        for (const { field, previous, existed, value } of changes) {
+          if (undo && !existed) delete properties[field];
+          else properties[field] = undo ? previous : value;
+        }
+        restyle(leaf);
+      }
+    };
+    const label = `paste of ${count} ${count === 1 ? 'cell' : 'cells'}`;
+    apply(false);
+    recordUndo(label, () => apply(true), () => apply(false));
+    renderTable();
+    toast(`Pasted ${count} ${count === 1 ? 'cell' : 'cells'} into ${edits.size} ${edits.size === 1 ? 'row' : 'rows'}.`);
+  }
+
   function renderTable() {
     const request = ++tableRequest;
     tableController?.abort();
@@ -3769,10 +3999,11 @@
       previewContent.append(geometryPreview(leaf), rowActions);
       rnContent.appendChild(rowNumber);
       rn.appendChild(rnContent);
-      lyr.fields.forEach((f) => {
+      lyr.fields.forEach((f, fieldIndex) => {
         const td = tr.insertCell();
         const input = document.createElement('input');
         input.value = display(leaf.feature.properties[f]);
+        input.addEventListener('paste', (event) => pasteAttributeCells(event, lyr, items, start + i, fieldIndex));
         input.addEventListener('focus', () => selectLeaf(leaf, { fromTable: true }));
         input.addEventListener('change', () => {
           if (!setValue(lyr, leaf, f, input.value)) input.value = display(leaf.feature.properties[f]);

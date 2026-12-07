@@ -10,11 +10,11 @@
   const escapeXml = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
   const serialize = (model) => new XMLSerializer().serializeToString(model.doc);
 
-  function symbolXml(family, id, index = 0) {
+  function symbolXml(family, id, index = 0, polygonColours = {}) {
     const color = colors[index % colors.length];
     const props = family === 'line' ? { line_color: color, line_width: '0.5', line_style: 'solid', line_width_unit: 'MM' }
       : family === 'point' ? { name: 'circle', color, size: '2', size_unit: 'MM', outline_color: '#ffffff', outline_width: '0.2', outline_width_unit: 'MM', outline_style: 'solid' }
-        : { color, style: 'solid', outline_color: color, outline_style: 'solid', outline_width: '0.26', outline_width_unit: 'MM' };
+        : { color: polygonColours.fill || color, style: 'solid', outline_color: polygonColours.stroke || color, outline_style: 'solid', outline_width: '0.26', outline_width_unit: 'MM' };
     const options = Object.entries(props).map(([key, value]) => `<Option name="${key}" value="${escapeXml(value)}" type="QString"/>`).join('');
     return `<symbol name="${id}" type="${types[family]}" alpha="1" clip_to_extent="1"><layer class="${classes[family]}" enabled="1" locked="0"><Option type="Map">${options}</Option></layer></symbol>`;
   }
@@ -206,6 +206,15 @@
   }
 
   const palette = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#9333ea', '#0891b2', '#db2777', '#65a30d', '#0d9488', '#7c3aed', '#ea580c', '#475569'];
+  function distinctColours(count) {
+    const result = palette.slice(0, count);
+    for (let i = 1; result.length < count; i++) {
+      // An odd multiplier visits each 24-bit RGB value once before repeating.
+      const colour = '#' + ((i * 0x9e3779) & 0xffffff).toString(16).padStart(6, '0');
+      if (!palette.includes(colour)) result.push(colour);
+    }
+    return result;
+  }
   const editableProps = {
     point: { name: 'shape', size: 'number', color: 'colour', outline_color: 'colour', outline_width: 'number', outline_style: 'stroke' },
     line: { line_color: 'colour', line_width: 'number', line_style: 'stroke' },
@@ -642,5 +651,5 @@
     });
   }
 
-  global.QgisStyle = { symbolXml, singleStyle, read, merge, serialize, renderEditor, applyBulk, copySymbol };
+  global.QgisStyle = { symbolXml, singleStyle, read, merge, serialize, renderEditor, applyBulk, copySymbol, distinctColours };
 })(globalThis);

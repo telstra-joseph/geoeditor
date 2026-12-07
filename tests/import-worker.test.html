@@ -1445,6 +1445,143 @@
           }, { width, height: 844 });
         }
       });
+      await test('Excel paste follows filtered and sorted rows across pages and has atomic undo and redo', () => withEditor(async (host, doc) => {
+        const app = host.__geoEditor;
+        const features = Array.from({ length: 203 }, (_, i) => {
+          const id = 202 - i;
+          return point({ id, group: id === 1 ? 'Hidden' : 'Included', note: `Note ${id}`, score: id });
+        });
+        await app.handleFiles([jsonFile(collection(features), 'excel-paste.geojson')]);
+        const leaves = app.state.active.group.getLayers();
+        const properties = Object.fromEntries(leaves.map(leaf => [leaf.feature.properties.id, leaf.feature.properties]));
+        const search = doc.getElementById('filter');
+        search.value = 'Included';
+        search.dispatchEvent(new host.Event('input', { bubbles: true }));
+        doc.querySelector('[aria-label="Sort by id ascending"]').click();
+        const lastRow = () => doc.querySelector('#tableWrap tbody tr:last-child');
+        const column = field => app.state.active.fields.indexOf(field) + 2;
+        const cell = field => lastRow().cells[column(field)].querySelector('input');
+        const paste = (input, text) => {
+          const clipboardData = new host.DataTransfer();
+          clipboardData.setData('text/plain', text);
+          const event = new host.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+          input.focus();
+          input.dispatchEvent(event);
+          return event.defaultPrevented;
+        };
+        const undo = doc.getElementById('btnUndo');
+        const redo = doc.getElementById('btnRedo');
+        assert(cell('id').value === '200', 'The destination is not the last row of the filtered and sorted first page');
+        assert(!paste(cell('note'), 'Plain text'), 'Single-cell paste should use native text editing');
+        assert(paste(cell('score'), '1\t2') && properties[200].score === 200, 'An overflowing block partially changed a row');
+        assert(paste(cell('note'), 'Valid\t12\r\nInvalid\tbad'), 'An invalid block was not intercepted');
+        assert(properties[200].note === 'Note 200' && properties[201].note === 'Note 201' && undo.disabled, 'Invalid input partially changed the table or history');
+        assert(doc.getElementById('toasts').textContent.includes('not a valid number'), 'Invalid input did not report the field type mismatch');
+        assert(paste(cell('note'), '"Area ""A""\nNorth"\t12\r\n\t13\r\n'), 'Excel block was not intercepted');
+        assert(properties[200].note === 'Area "A"\nNorth' && properties[200].score === 12 && properties[201].note === null && properties[201].score === 13, 'Excel text, blanks, or numbers did not land in the intended cells');
+        assert(properties[1].note === 'Note 1' && properties[202].note === 'Note 202', 'Paste modified a filtered-out row or an unrelated row');
+        undo.click();
+        assert(undo.disabled && properties[200].note === 'Note 200' && properties[201].score === 201, 'One Undo did not reverse the complete paste');
+        redo.click();
+        assert(redo.disabled && properties[200].score === 12 && properties[201].note === null, 'One Redo did not restore the complete paste');
+      }));
+      await test('Per-value polygon colours combine automatic and manual changes on the map and in QGIS', () => withEditor(async (host, doc) => {
+        const app = host.__geoEditor;
+        const polygon = (id, region) => ({
+          type: 'Feature', properties: { id, REGION_NAME_LONG: region },
+          geometry: { type: 'Polygon', coordinates: [[[149, -35], [150, -35], [150, -36], [149, -35]]] },
+        });
+        await app.handleFiles([jsonFile(collection([
+          polygon('first', 'NSW'), polygon('second', 'NSW'), polygon('third', 'ACT'), polygon('fourth', 'VIC'),
+          point({ id: 'point', REGION_NAME_LONG: 'NSW' }),
+          ...Array.from({ length: 12 }, (_, i) => polygon(`extra-${i}`, `Other ${i}`)),
+        ]), 'bulk-polygon-colours.geojson')]);
+        const layer = app.state.active;
+        const features = layer.group.getLayers();
+        const defaults = host.ShapefileWriter.writeShapefiles('unstyled', features.map(leaf => leaf.toGeoJSON()), layer.fields, layer.types,
+          { categoryField: 'REGION_NAME_LONG', styleOnly: true });
+        const defaultQml = host.QgisStyle.read(new TextDecoder().decode(defaults.files.find(file => file.name === 'unstyled_polygons.qml').data));
+        const symbolColours = ({ symbol }) => ['outline_color', 'color'].map(name => symbol.querySelector(`Option[name="${name}"]`).getAttribute('value'));
+        const originalColours = new Map(defaultQml.entries.map(entry => [entry.category.getAttribute('value'), symbolColours(entry)]));
+        const previous = features.map(leaf => [leaf.options.color, leaf.options.fillColor, leaf.options.fillOpacity]);
+        const field = doc.getElementById('polygonColoursField');
+        const search = doc.getElementById('polygonColoursSearch');
+        const dialog = doc.getElementById('polygonColoursDlg');
+        const tableFilter = doc.getElementById('filter');
+        tableFilter.value = 'first';
+        tableFilter.dispatchEvent(new host.Event('input', { bubbles: true }));
+        doc.querySelector('[aria-label="Style polygons by column"]').click();
+        field.value = String(layer.fields.indexOf('REGION_NAME_LONG'));
+        field.dispatchEvent(new host.Event('change'));
+        search.value = 'NSW';
+        search.dispatchEvent(new host.Event('input'));
+        doc.getElementById('polygonColoursSelectShown').click();
+        search.value = '';
+        search.dispatchEvent(new host.Event('input'));
+        const rowFor = value => [...dialog.querySelectorAll('.polygon-colour-row')].find(row => row.querySelector('.polygon-colour-choice').textContent.startsWith(value));
+        rowFor('ACT').querySelector('input[type=checkbox]').click();
+        assert(doc.getElementById('polygonColoursCount').textContent === '3 polygons selected', 'Selection did not include exactly the chosen polygon groups');
+        doc.getElementById('polygonApplyOutline').click();
+        doc.getElementById('polygonApplyFill').click();
+        const picker = (value, type) => rowFor(value).querySelector(`[aria-label="${type} colour for ${value}"]`);
+        doc.getElementById('polygonColoursSelectShown').click();
+        doc.getElementById('polygonColoursAssign').click();
+        const fillPickers = [...dialog.querySelectorAll('input[aria-label^="Fill colour for "]')];
+        assert(fillPickers.length === 15 && new Set(fillPickers.map(input => input.value)).size === 15, 'Automatic colours repeated after the base palette ran out');
+        for (const box of dialog.querySelectorAll('.polygon-colour-choice input')) {
+          if (box !== rowFor('NSW').querySelector('input') && box !== rowFor('ACT').querySelector('input')) box.click();
+        }
+        const assigned = value => [picker(value, 'Outline').value, picker(value, 'Fill').value];
+        const actColours = assigned('ACT');
+        assert(assigned('NSW').every((colour, i) => colour !== actColours[i]), 'Automatic assignment reused colours across selected values');
+        assert(features.every((leaf, i) => leaf.options.color === previous[i][0] && leaf.options.fillColor === previous[i][1]), 'Automatic assignment changed the map before Apply');
+        picker('NSW', 'Outline').value = '#123456';
+        picker('NSW', 'Fill').value = '#abcdef';
+        const expected = new Map([['NSW', ['#123456', '#abcdef']], ['ACT', actColours]]);
+        const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+        doc.getElementById('polygonColoursApply').click();
+        await closed;
+        const styled = () => features.slice(0, 3).every((leaf, i) => {
+          const [outline, fill] = expected.get(leaf.feature.properties.REGION_NAME_LONG);
+          return leaf.options.color === outline && leaf.options.fillColor === fill && leaf.options.fillOpacity === previous[i][2];
+        });
+        assert(styled(), 'Matching polygons did not get their own outline and fill colours without an opacity change');
+        assert(features.slice(3).every((leaf, i) => leaf.options.color === previous[i + 3][0] && leaf.options.fillColor === previous[i + 3][1]), 'A nonmatching polygon or point was recoloured');
+        doc.getElementById('btnUndo').click();
+        assert(features.every((leaf, i) => leaf.options.color === previous[i][0] && leaf.options.fillColor === previous[i][1]), 'Undo did not restore all original colours');
+        doc.getElementById('btnRedo').click();
+        assert(styled(), 'Redo did not restore the group styles');
+
+        const originalUrl = host.URL.createObjectURL;
+        const originalClick = host.HTMLAnchorElement.prototype.click;
+        let download;
+        host.URL.createObjectURL = blob => { download = blob; return 'blob:polygon-colours-test'; };
+        host.HTMLAnchorElement.prototype.click = () => {};
+        try {
+          doc.getElementById('fmt').value = 'shp';
+          const pending = app.downloadLayers([layer]);
+          doc.getElementById('dlgOk').click();
+          const exportDialog = doc.getElementById('shapefileExportDlg');
+          for (let i = 0; i < 100 && !exportDialog.open; i++) await pause();
+          assert(exportDialog.open, 'Shapefile options did not open');
+          const category = doc.getElementById('shapefileCategoryField');
+          category.value = field.value;
+          category.dispatchEvent(new host.Event('change'));
+          doc.getElementById('shapefileExportSubmit').click();
+          await pending;
+          const zip = await host.JSZip.loadAsync(await download.arrayBuffer());
+          const qml = host.QgisStyle.read(await zip.file('bulk-polygon-colours_polygons.qml').async('string'));
+          assert(qml.renderer.getAttribute('attr') !== 'REGION_NAME_LONG', 'Test did not exercise DBF field name shortening');
+          for (const entry of qml.entries) {
+            const value = entry.category.getAttribute('value');
+            const colours = expected.get(value) || originalColours.get(value);
+            assert(symbolColours(entry).every((colour, i) => colour === colours[i]), `Wrong QGIS colours for ${entry.label}`);
+          }
+        } finally {
+          host.URL.createObjectURL = originalUrl;
+          host.HTMLAnchorElement.prototype.click = originalClick;
+        }
+      }));
       await test('Undo restores committed and still-focused attribute edits', () => withEditor(async (host, doc) => {
         const app = host.__geoEditor;
         await app.handleFiles([jsonFile(collection([point({ name: 'Original', count: 7 })]), 'undo-edits.geojson')]);

@@ -82,9 +82,10 @@
           <li><b>Start:</b> choose New layer to create a blank layer or upload files. You can also drop files onto the page.</li>
           <li><b>Draw:</b> select a layer, then use the map tools. On mobile, double-tap the current tool to open or close its group.</li>
           <li><b>Edit shapes:</b> use the edit, drag, cut or remove tools.</li>
-          <li><b>Edit data:</b> change table cells or use Field to add a column. Click a column name to rename it or change its type. Undo reverses recent cell and field edits.</li>
+          <li><b>Edit data:</b> change table cells or use Field to add a column. To paste a block from Excel, select the top-left destination cell and paste. Click a column name to rename it or change its type. Undo reverses recent cell, paste and field edits.</li>
           <li><b>Find rows:</b> filter or sort the table. On mobile, use the filter button; Clear filter restores all rows. Drag column edges to resize them.</li>
           <li><b>Download:</b> choose the active layer or all layers, then a format. A row's download icon exports just that feature. Selected-feature values can be used as filenames.</li>
+          <li><b>Polygon colours:</b> use the palette button on a layer to change outline and fill colours by column value. Choose the same category column when exporting a shapefile to carry those colours into QGIS.</li>
           <li><b>QGIS styles:</b> shapefile export includes column, category, symbol and legend options. Keep each .qml beside its matching .shp. Exports use WGS84; mixed layers split by geometry type.</li>
           <li><b>Delete carefully:</b> bulk deletion affects the whole active layer, including hidden rows. Deletions cannot be undone.</li>
           <li><b>Save your work:</b> choose Session to save locally before refreshing or closing the tab. Only one session is stored; saving replaces it. The saved session restores automatically. Download files for a portable backup.</li>
@@ -211,6 +212,43 @@
       <p>Deletes features from both the map and table. This cannot be undone. Download a backup first.</p>
       <menu>
         <button id="bulkDeleteReview" value="ok" class="primary" disabled>Review deletion</button>
+        <button value="cancel" formnovalidate>Cancel</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="polygonColoursDlg" aria-labelledby="polygonColoursTitle">
+    <form method="dialog">
+      <h3 id="polygonColoursTitle">Style polygons by column</h3>
+      <p>Change matching polygons across the whole layer, including rows hidden by filters.</p>
+      <label>Column <select id="polygonColoursField"></select></label>
+      <label>Colour mode
+        <select id="polygonColoursMode">
+          <option value="per-value">Separate colours for each value</option>
+          <option value="shared">Same colours for all selected values</option>
+        </select>
+      </label>
+      <fieldset>
+        <legend>Colours to apply</legend>
+        <label class="qml-category-enabled"><input id="polygonApplyOutline" type="checkbox"> Change outline colour</label>
+        <label class="qml-category-enabled"><input id="polygonApplyFill" type="checkbox"> Change fill colour</label>
+        <div id="polygonSharedColours" hidden>
+          <label>Outline colour <input id="polygonOutlineColour" type="color" value="#2563eb" disabled></label>
+          <label>Fill colour <input id="polygonFillColour" type="color" value="#2563eb" disabled></label>
+        </div>
+      </fieldset>
+      <label>Find values <input id="polygonColoursSearch" type="search"></label>
+      <fieldset>
+        <legend>Values to style</legend>
+        <div class="qml-bulk-actions">
+          <button id="polygonColoursSelectShown" type="button">Select shown</button>
+          <button id="polygonColoursAssign" type="button" disabled>Assign distinct colours</button>
+        </div>
+        <div id="polygonColoursValues" class="qml-bulk-list"></div>
+      </fieldset>
+      <output id="polygonColoursCount" aria-live="polite"></output>
+      <menu>
+        <button id="polygonColoursApply" value="ok" class="primary" disabled>Apply colours</button>
         <button value="cancel" formnovalidate>Cancel</button>
       </menu>
     </form>

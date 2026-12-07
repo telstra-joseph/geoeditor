@@ -243,7 +243,7 @@
     return legendCollator.compare(String(a), String(b));
   }
 
-  function qgisCategoryStyle(dbf, field, fam, rows, legendSort, declaredTypes) {
+  function qgisCategoryStyle(dbf, field, fam, items, legendSort, declaredTypes, warnings) {
     const index = dbf.columns.findIndex((c) => c.key === field);
     const column = dbf.columns[index];
     const dv = new DataView(dbf.data.buffer);
@@ -253,10 +253,10 @@
     const decoder = new TextDecoder('utf-8');
     const values = new Map();
     const sortType = legendSort && declaredTypes[legendSort.field];
-    const numericSort = legendSort && (sortType === 'number' || (!sortType && rows.every((row) => emptyLegendValue(row[legendSort.field]) || typeof row[legendSort.field] === 'number')));
+    const numericSort = legendSort && (sortType === 'number' || (!sortType && items.every(({ props }) => emptyLegendValue(props[legendSort.field]) || typeof props[legendSort.field] === 'number')));
     const compareSort = (a, b) => compareLegendValues(a, b, numericSort);
     // Categorize the values actually written to DBF, including rounding and text truncation.
-    for (let i = 0; i < rows.length; i++) {
+    for (let i = 0; i < items.length; i++) {
       const start = headerLength + i * recordLength + offset;
       const raw = decoder.decode(dbf.data.subarray(start, start + column.spec.len)).replace(/ +$/, '');
       let value = raw;
@@ -272,10 +272,18 @@
       let entry = values.get(key);
       if (!entry) {
         entry = { type, value, index: values.size, sortValue: null };
+        if (fam === 'polygon') entry.colours = { stroke: new Set(), fill: new Set() };
         values.set(key, entry);
       }
+      if (entry.colours) {
+        const style = items[i].style;
+        for (const [key, choices] of Object.entries(entry.colours)) {
+          const colour = style?.[`bulk-${key}`] && style[key];
+          choices.add(/^#[0-9a-f]{6}$/i.test(colour || '') ? colour.toLowerCase() : null);
+        }
+      }
       if (legendSort) {
-        const sortValue = rows[i][legendSort.field];
+        const sortValue = items[i].props[legendSort.field];
         if (!emptyLegendValue(sortValue) && ((numericSort && !Number.isFinite(Number(sortValue))) || (typeof sortValue === 'number' && !Number.isFinite(sortValue)))) throw new Error(`Invalid numeric value in legend sort column "${legendSort.field}".`);
         if (!emptyLegendValue(sortValue) && (emptyLegendValue(entry.sortValue) || compareSort(sortValue, entry.sortValue) < 0)) {
           entry.sortValue = sortValue;
@@ -300,10 +308,17 @@
         return (legendSort.direction === 'desc' ? -compared : compared) || a.index - b.index;
       });
     }
-    entries.forEach(({ type, value, index: i }) => {
+    entries.forEach(({ type, value, index: i, colours }) => {
       const label = type === 'NULL' ? '(empty / other values)' : value;
       categories.push(`<category value="${xmlEsc(value)}" type="${type}" symbol="${i}" label="${xmlEsc(label)}" render="true" uuid="${i}"/>`);
-      symbols.push(QgisStyle.symbolXml(fam, i, i));
+      const polygonColours = {};
+      if (colours) {
+        for (const [key, choices] of Object.entries(colours)) {
+          if (choices.size === 1) [polygonColours[key]] = choices;
+          else warnings.push(`Some QGIS categories for "${field}" contain polygons with different map colours. Those symbol colours use the default palette.`);
+        }
+      }
+      symbols.push(QgisStyle.symbolXml(fam, i, i, polygonColours));
     });
     return '<?xml version="1.0" encoding="UTF-8"?>\n' +
       `<qgis version="3.40.0" styleCategories="Symbology"><renderer-v2 type="categorizedSymbol" attr="${xmlEsc(attribute)}" symbollevels="0" enableorderby="0">` +
@@ -342,7 +357,7 @@
       }
       const parts = fam ? partsOf(f.geometry) : [];
       if (!parts.length) { skipped++; return; }
-      groups[fam].push({ parts, props: f.properties || {} });
+      groups[fam].push({ parts, props: f.properties || {}, style: f.style });
     });
     if (skipped) warnings.push(`${skipped} ${skipped === 1 ? 'feature with empty or invalid geometry was' : 'features with empty or invalid geometry were'} skipped.`);
 
@@ -366,7 +381,7 @@
         );
       }
       if (categoryField !== null || includeStyle || styles[fam]) {
-        let qml = categoryField !== null ? qgisCategoryStyle(dbf, categoryField, fam, rows, legendSort, declaredTypes) : QgisStyle.singleStyle(fam);
+        let qml = categoryField !== null ? qgisCategoryStyle(dbf, categoryField, fam, items, legendSort, declaredTypes, warnings) : QgisStyle.singleStyle(fam);
         if (styles[fam]) qml = QgisStyle.merge(qml, styles[fam], categoryField);
         files.push({ name: name + '.qml', data: encoder.encode(qml) });
       }
