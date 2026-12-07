@@ -97,7 +97,7 @@ button.primary:hover:not(:disabled) { background: var(--accent-dark); border-col
 #dlgOk.destructive { background: #dc2626; border-color: #dc2626; color: #fff; }
 #dlgOk.destructive:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; }
 button:disabled { opacity: .48; cursor: not-allowed; box-shadow: none; transform: none; }
-:is(#sidebar, #headerActions, #tableBar) button:enabled { box-shadow: var(--enabled-button-shadow); }
+:is(#sidebar, #headerActions, #tableBar, .large-file-heading, .large-file-toolbar, .large-file-footer) button:enabled { box-shadow: var(--enabled-button-shadow); }
 .muted { color: var(--muted); }
 .spacer { flex: 1; }
 
@@ -240,12 +240,12 @@ button:disabled { opacity: .48; cursor: not-allowed; box-shadow: none; transform
 #layerList .kml-folder-name { font-size: 12px; overflow-wrap: anywhere; }
 #layerList .kml-folder-count { font-size: 11px; color: var(--muted); }
 #layerList .kml-folder-children { margin-left: 12px; }
-#map .kml-map-label { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; white-space: pre; font-weight: 400; line-height: 1.2; pointer-events: none; }
-#map .kml-map-label::before { display: none; }
-#map .kml-map-label.leaflet-interactive { pointer-events: auto; cursor: pointer; }
-#map .kml-map-label span { text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
-#map .kml-map-label .kml-label-outlined { -webkit-text-stroke: 1px #000; paint-order: stroke fill; text-shadow: none; }
-#map .kml-site-label { padding: 0; border-radius: 0; background: transparent; }
+:is(#map, #largeMap) .kml-map-label { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; white-space: pre; font-weight: 400; line-height: 1.2; pointer-events: none; }
+:is(#map, #largeMap) .kml-map-label::before { display: none; }
+:is(#map, #largeMap) .kml-map-label.leaflet-interactive { pointer-events: auto; cursor: pointer; }
+:is(#map, #largeMap) .kml-map-label span { text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
+:is(#map, #largeMap) .kml-map-label .kml-label-outlined { -webkit-text-stroke: 1px #000; paint-order: stroke fill; text-shadow: none; }
+:is(#map, #largeMap) .kml-site-label { padding: 0; border-radius: 0; background: transparent; }
 
 #workspace { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; pointer-events: none; }
 #mapWrap { position: absolute; inset: 0; z-index: 0; pointer-events: auto; }
@@ -267,49 +267,49 @@ body:has(#map.map-fullscreen) #mapWrap > :not(#map) { visibility: hidden; }
 #map .leaflet-top { top: var(--panel-top); }
 #map .leaflet-bottom { bottom: var(--panel-bottom); }
 #map :is(.leaflet-top, .leaflet-bottom).panel-animating { will-change: transform; }
-#map .leaflet-control-scale {
+:is(#map, #largeMap) .leaflet-control-scale {
   margin-left: 10px; margin-bottom: 10px; padding: 6px 8px;
   border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, .45);
   box-shadow: 0 1px 3px rgba(16, 26, 58, .16); color: var(--navy);
   font: inherit; font-size: 11px; font-weight: 500;
 }
-#map .leaflet-control-scale-line {
+:is(#map, #largeMap) .leaflet-control-scale-line {
   padding: 2px 4px; border-color: var(--navy); background: transparent;
   color: var(--navy); line-height: 1.2; text-shadow: none;
 }
-#map .leaflet-bar {
+:is(#map, #largeMap) .leaflet-bar {
   border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
   box-shadow: 0 1px 3px rgba(16, 26, 58, .16);
 }
 #main.no-layers .leaflet-control-address { display: none; }
-#map .leaflet-control-address { position: relative; z-index: 1000; width: min(280px, calc(100vw - var(--panel-left) - 24px)); max-width: 100%; color: var(--ink); }
-#map .address-form { display: flex; align-items: center; position: relative; height: 40px; padding: 3px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 1px 3px rgba(16, 26, 58, .16); }
-#map .address-toggle { display: none; }
-#map .leaflet-control-address input { flex: 1; min-width: 0; width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 0; appearance: none; -webkit-appearance: none; background: transparent; box-shadow: none; color: inherit; line-height: 20px; outline-offset: -2px; }
-#map .leaflet-control-address input::-webkit-search-cancel-button,
-#map .leaflet-control-address input::-webkit-search-decoration { appearance: none; -webkit-appearance: none; }
-:root:not([data-modal-focus="true"]) #map .leaflet-control-address input:focus { outline: none; box-shadow: none; }
-#map .address-form > button { display: flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none; }
-#map .address-form > button .action-icon { width: 16px; height: 16px; flex-basis: 16px; }
-#map .address-form > button[type="reset"]:hover { color: #dc2626; background: rgba(220, 38, 38, .12); }
-#map .address-results { position: absolute; bottom: calc(100% + 4px); right: 0; width: 100%; max-height: min(300px, 40dvh); overflow: auto; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px rgba(16, 26, 58, .16); z-index: 1100; }
-#map .address-status { padding: 6px; color: var(--muted); font-size: 12px; }
-#map .address-results button { display: block; width: 100%; padding: 9px 6px; border: 0; border-radius: 3px; background: transparent; box-shadow: none; text-align: left; line-height: 1.4; overflow-wrap: anywhere; }
-#map .address-results button:hover { background: var(--hover-fill); }
+:is(#map, #largeMap) .leaflet-control-address { position: relative; z-index: 1000; width: min(280px, calc(100vw - var(--panel-left) - 24px)); max-width: 100%; color: var(--ink); }
+:is(#map, #largeMap) .address-form { display: flex; align-items: center; position: relative; height: 40px; padding: 3px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 1px 3px rgba(16, 26, 58, .16); }
+:is(#map, #largeMap) .address-toggle { display: none; }
+:is(#map, #largeMap) .leaflet-control-address input { flex: 1; min-width: 0; width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 0; appearance: none; -webkit-appearance: none; background: transparent; box-shadow: none; color: inherit; line-height: 20px; outline-offset: -2px; }
+:is(#map, #largeMap) .leaflet-control-address input::-webkit-search-cancel-button,
+:is(#map, #largeMap) .leaflet-control-address input::-webkit-search-decoration { appearance: none; -webkit-appearance: none; }
+:root:not([data-modal-focus="true"]) :is(#map, #largeMap) .leaflet-control-address input:focus { outline: none; box-shadow: none; }
+:is(#map, #largeMap) .address-form > button { display: flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; box-shadow: none; }
+:is(#map, #largeMap) .address-form > button .action-icon { width: 16px; height: 16px; flex-basis: 16px; }
+:is(#map, #largeMap) .address-form > button[type="reset"]:hover { color: #dc2626; background: rgba(220, 38, 38, .12); }
+:is(#map, #largeMap) .address-results { position: absolute; bottom: calc(100% + 4px); right: 0; width: 100%; max-height: min(300px, 40dvh); overflow: auto; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px rgba(16, 26, 58, .16); z-index: 1100; }
+:is(#map, #largeMap) .address-status { padding: 6px; color: var(--muted); font-size: 12px; }
+:is(#map, #largeMap) .address-results button { display: block; width: 100%; padding: 9px 6px; border: 0; border-radius: 3px; background: transparent; box-shadow: none; text-align: left; line-height: 1.4; overflow-wrap: anywhere; }
+:is(#map, #largeMap) .address-results button:hover { background: var(--hover-fill); }
 @media (max-width: 760px) {
-  #map .leaflet-control-address { width: 44px; height: 44px; border-radius: 6px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(16, 26, 58, .16); transition: width 260ms cubic-bezier(.22, 0, .18, 1); }
-  #map .leaflet-control-address.address-open { width: min(280px, calc(100vw - var(--panel-left) - 148px)); }
-  #map .address-toggle { display: flex; align-items: center; justify-content: center; position: absolute; right: 0; top: 0; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; box-shadow: none; opacity: 1; visibility: visible; transition: opacity 100ms 100ms, visibility 0s; }
-  #map .address-open .address-toggle { opacity: 0; visibility: hidden; transition: opacity 100ms, visibility 0s 100ms; }
-  #map .address-form { display: flex; position: absolute; bottom: 0; right: 0; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; visibility: hidden; pointer-events: none; transition: visibility 0s 260ms; }
-  #map .address-open .address-form { visibility: visible; pointer-events: auto; transition-delay: 0s; }
-  #map .address-form > * { opacity: 0; transition: opacity 100ms; }
-  #map .address-open .address-form > * { opacity: 1; transition-delay: 100ms; }
-  #map .address-form input { height: 44px; font-size: 16px; }
-  #map .address-form > button { flex-basis: 44px; width: 44px; height: 44px; }
+  :is(#map, #largeMap) .leaflet-control-address { width: 44px; height: 44px; border-radius: 6px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(16, 26, 58, .16); transition: width 260ms cubic-bezier(.22, 0, .18, 1); }
+  :is(#map, #largeMap) .leaflet-control-address.address-open { width: min(280px, calc(100vw - var(--panel-left) - 148px)); }
+  :is(#map, #largeMap) .address-toggle { display: flex; align-items: center; justify-content: center; position: absolute; right: 0; top: 0; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; box-shadow: none; opacity: 1; visibility: visible; transition: opacity 100ms 100ms, visibility 0s; }
+  :is(#map, #largeMap) .address-open .address-toggle { opacity: 0; visibility: hidden; transition: opacity 100ms, visibility 0s 100ms; }
+  :is(#map, #largeMap) .address-form { display: flex; position: absolute; bottom: 0; right: 0; width: 100%; height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; visibility: hidden; pointer-events: none; transition: visibility 0s 260ms; }
+  :is(#map, #largeMap) .address-open .address-form { visibility: visible; pointer-events: auto; transition-delay: 0s; }
+  :is(#map, #largeMap) .address-form > * { opacity: 0; transition: opacity 100ms; }
+  :is(#map, #largeMap) .address-open .address-form > * { opacity: 1; transition-delay: 100ms; }
+  :is(#map, #largeMap) .address-form input { height: 44px; font-size: 16px; }
+  :is(#map, #largeMap) .address-form > button { flex-basis: 44px; width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #map .leaflet-control-address, #map .address-toggle, #map .address-form, #map .address-form > * { transition: none; }
+  :is(#map, #largeMap) .leaflet-control-address, :is(#map, #largeMap) .address-toggle, :is(#map, #largeMap) .address-form, :is(#map, #largeMap) .address-form > * { transition: none; }
 }
 #map .leaflet-control-zoom a, #map .leaflet-pm-toolbar .leaflet-buttons-control-button {
   display: flex; align-items: center; justify-content: center; width: 32px; height: 32px;
@@ -361,28 +361,28 @@ button[value="cancel"]:hover:not(:disabled),
 #map .leaflet-bar a:focus-visible, #map .leaflet-control-layers-toggle:focus-visible {
   outline: 3px solid var(--focus-ring); outline-offset: 2px;
 }
-#map .leaflet-control-layers {
+:is(#map, #largeMap) .leaflet-control-layers {
   display: flex; align-items: center; gap: 4px;
   padding: 0; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--ink); font: inherit;
   box-shadow: 0 1px 3px rgba(16, 26, 58, .16);
 }
-#map .leaflet-control-layers-toggle {
+:is(#map, #largeMap) .leaflet-control-layers-toggle {
   display: flex; align-items: center; justify-content: center; width: 32px; height: 32px;
   border-radius: 5px; background-image: none; color: var(--navy);
 }
-#map .leaflet-control-layers-toggle svg { width: 16px; height: 16px; flex: 0 0 16px; }
-#map .map-fullscreen-toggle {
+:is(#map, #largeMap) .leaflet-control-layers-toggle svg { width: 16px; height: 16px; flex: 0 0 16px; }
+:is(#map, #largeMap) .map-fullscreen-toggle {
   display: flex; align-items: center; justify-content: center; flex: 0 0 32px;
   width: 32px; height: 32px; padding: 0; border: 0; border-radius: 5px;
   background: transparent; color: var(--navy);
 }
-#map .map-fullscreen-toggle svg { width: 16px; height: 16px; flex: 0 0 16px; }
-#map .map-fullscreen-toggle:hover { background: var(--hover-fill); }
+:is(#map, #largeMap) .map-fullscreen-toggle svg { width: 16px; height: 16px; flex: 0 0 16px; }
+:is(#map, #largeMap) .map-fullscreen-toggle:hover { background: var(--hover-fill); }
 #map .leaflet-control-layers-toggle[aria-disabled="true"] { opacity: .48; cursor: not-allowed; }
-#map .map-fullscreen-toggle:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+:is(#map, #largeMap) .map-fullscreen-toggle:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 #map.compact-controls .map-fullscreen-toggle { width: 44px; height: 44px; flex-basis: 44px; }
-#map .leaflet-control-layers .leaflet-control-layers-list {
+:is(#map, #largeMap) .leaflet-control-layers .leaflet-control-layers-list {
   display: block; position: absolute; top: calc(100% + 4px); right: 0;
   width: max-content; max-width: calc(100vw - 24px); padding: 6px; margin: 0;
   max-height: max(32px, calc(var(--map-controls-height, 400px) - 44px)); overflow: auto;
@@ -392,24 +392,24 @@ button[value="cancel"]:hover:not(:disabled),
   transform: translateY(-4px) scale(.985); transform-origin: top right;
   transition: opacity 240ms cubic-bezier(.22, 1, .36, 1), transform 240ms cubic-bezier(.22, 1, .36, 1), visibility 240ms;
 }
-#map .leaflet-control-layers-expanded .leaflet-control-layers-list {
+:is(#map, #largeMap) .leaflet-control-layers-expanded .leaflet-control-layers-list {
   opacity: 1; visibility: visible; pointer-events: auto; transform: translateY(0) scale(1);
 }
-#map .leaflet-control-layers-expanded::after {
+:is(#map, #largeMap) .leaflet-control-layers-expanded::after {
   content: ''; position: absolute; top: 100%; right: 0; width: 100%; height: 4px;
 }
-#map .leaflet-control-layers label {
+:is(#map, #largeMap) .leaflet-control-layers label {
   padding: 6px 8px; min-height: 32px; border-radius: 4px; font-size: 13px;
   cursor: pointer; transition: background-color var(--ease-ui), color var(--ease-ui);
 }
-#map .leaflet-control-layers label > span { display: flex; align-items: center; gap: 8px; }
-#map .leaflet-control-layers label > span > span { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
-#map .leaflet-control-layers-selector { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#map .leaflet-control-layers label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
-#map .basemap-preview { display: block; width: 28px; height: 28px; flex: 0 0 28px; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: #ddd; }
-#map .basemap-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
-#map .leaflet-control-layers label:has(input:checked) { background: #eaf3ff; color: var(--navy); }
-#map .leaflet-control-layers label:hover { background: var(--hover-fill); color: var(--navy); }
+:is(#map, #largeMap) .leaflet-control-layers label > span { display: flex; align-items: center; gap: 8px; }
+:is(#map, #largeMap) .leaflet-control-layers label > span > span { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+:is(#map, #largeMap) .leaflet-control-layers-selector { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:is(#map, #largeMap) .leaflet-control-layers label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+:is(#map, #largeMap) .basemap-preview { display: block; width: 28px; height: 28px; flex: 0 0 28px; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: #ddd; }
+:is(#map, #largeMap) .basemap-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:is(#map, #largeMap) .leaflet-control-layers label:has(input:checked) { background: #eaf3ff; color: var(--navy); }
+:is(#map, #largeMap) .leaflet-control-layers label:hover { background: var(--hover-fill); color: var(--navy); }
 #map.compact-controls .leaflet-top.leaflet-left { display: flex; flex-wrap: wrap; align-items: flex-start; max-width: calc(100% - var(--panel-left) - 60px); max-height: var(--map-controls-height); overflow: visible; pointer-events: auto; padding: 0 4px 4px 0; }
 #map.compact-controls .leaflet-control-layers .leaflet-control-layers-list { top: 0; right: calc(100% + 4px); max-height: max(0px, calc(var(--map-controls-height) - 10px)); max-width: calc(100vw - var(--panel-left) - 60px); }
 #map.compact-controls .leaflet-control-layers-expanded::after { top: 0; right: 100%; width: 4px; height: 100%; }
@@ -503,8 +503,8 @@ dialog.analysis-complete h3 { overflow-wrap: anywhere; }
 #tableActions { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; }
 #tableBar button { height: 28px; flex-shrink: 0; white-space: nowrap; }
 #btnUndo, #btnRedo { width: 28px; padding: 0; }
-#filter { padding: 5px 9px; border: 1px solid #cbd5e1; border-radius: 6px; width: 200px; background: var(--surface); transition: border-color var(--ease-ui), box-shadow var(--ease-ui); }
-#filter:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); outline: 0; }
+#filter, #largeSearch { padding: 5px 9px; border: 1px solid #cbd5e1; border-radius: 6px; width: 200px; background: var(--surface); transition: border-color var(--ease-ui), box-shadow var(--ease-ui); }
+#filter:focus, #largeSearch:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring); outline: 0; }
 .pager { display: inline-flex; align-items: center; gap: 6px; }
 #tableWrap { flex: 1 1 auto; overflow: auto; }
 #tableWrap .empty { padding: 16px; color: #6b7280; }
@@ -672,6 +672,68 @@ dialog menu { display: flex; flex-direction: row-reverse; gap: 8px; padding: 0; 
 .popup-form .polygon-fill-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; }
 .popup-form .polygon-fill-toggle input { width: 16px; height: 16px; padding: 0; }
 .popup-form .polygon-style input[type="color"] { width: 32px; height: 28px; padding: 2px; cursor: pointer; }
+.large-file-dialog { inset: 0; margin: 0; width: 100%; min-width: 0; max-width: none; height: 100dvh; max-height: none; padding: 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); }
+.large-file-dialog [hidden] { display: none !important; }
+.large-file-dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(160px, 1fr) minmax(100px, 25vh) auto; }
+.large-file-heading, .large-file-toolbar, .large-file-footer { display: flex; align-items: center; gap: 6px; padding: 6px 10px; min-width: 0; border-bottom: 1px solid var(--table-line); }
+.large-file-heading h2 { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 1.25; }
+.large-file-heading small { align-self: flex-end; font-size: 11px; font-weight: 400; line-height: 1; }
+.large-file-dialog :is(.large-file-heading, .large-file-toolbar, .large-file-status, .large-file-footer) :is(label, output) { margin: 0; font: inherit; }
+.large-file-dialog button { min-width: 30px; min-height: 30px; padding: 4px 6px; }
+.large-file-dialog .action-icon { width: 18px; height: 18px; }
+.large-file-toolbar { flex-wrap: wrap; font-size: 12px; }
+.large-file-toolbar label { display: flex; align-items: center; gap: 4px; }
+.large-file-toolbar :is(input, select) { min-width: 0; max-width: 220px; height: 32px; min-height: 32px; font-size: 12px; }
+.large-file-toolbar button { height: 32px; }
+.large-file-toolbar label select { margin: 0; }
+#largeDatasets { flex: 0 1 357px; width: 357px; min-width: 221px; max-width: min(442px, 100%); overflow: hidden; white-space: nowrap; text-overflow: clip; }
+:is(#largeDatasets, #largeTechnology, #largeFormat, #largeBudget) { text-align: left; align-items: center; }
+:is(#largeDatasets, #largeTechnology, #largeFormat, #largeBudget) > button { display: flex; align-items: center; justify-content: flex-start; flex: 1; min-width: 0; min-height: 0; height: 20px; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; box-shadow: none; overflow: hidden; }
+:is(#largeDatasets, #largeTechnology, #largeFormat, #largeBudget) > button:enabled { box-shadow: none; }
+:is(#largeDatasets, #largeTechnology, #largeFormat, #largeBudget) selectedcontent { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; text-align: left; }
+:is(#largeTechnology, #largeFormat, #largeBudget) { flex: 0 0 auto; width: max-content; min-width: max-content; max-width: 100%; field-sizing: fixed; }
+#largeFormat { width: calc(8ch + 48px); min-width: calc(8ch + 48px); }
+#largeSearch { font-size: 14px; }
+.large-file-toolbar #largeSearch { flex: 1 0 130px; min-width: 130px; width: 130px; }
+.large-file-toolbar #largeBudget { width: calc(6ch + 48px); min-width: calc(6ch + 48px); }
+.large-file-status { display: flex; gap: 8px; align-items: center; padding: 4px 10px; min-height: 24px; font-size: 12px; overflow-wrap: anywhere; }
+#largeStatus { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.large-file-status label { display: flex; align-items: center; gap: 4px; flex-shrink: 0; white-space: nowrap; }
+.large-file-status input { width: 16px; height: 16px; margin: 0; }
+.large-file-status progress { width: 90px; height: 6px; flex-shrink: 0; }
+#largeMap { min-width: 0; min-height: 0; --panel-left: 0px; }
+#largeMap .leaflet-control-zoom a { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; background: var(--surface); color: var(--navy); }
+#largeMap .leaflet-control-zoom svg { width: 16px; height: 16px; }
+#largeMap .address-results { max-height: min(300px, calc(var(--map-controls-height, 400px) - 84px)); }
+#largeMap .leaflet-control-layers-list { max-height: max(32px, calc(var(--map-controls-height, 400px) - 64px)); }
+.large-file-table { min-width: 0; overflow: auto; border-top: 1px solid var(--table-line); }
+#largeTable { width: 100%; border-collapse: collapse; font-size: 12px; }
+#largeTable :is(th, td) { min-width: 90px; max-width: 220px; padding: 3px 6px; border-bottom: 1px solid var(--table-line); text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#largeTable th { position: sticky; top: 0; background: var(--surface); }
+#largeTable :is(th, td):first-child { min-width: 40px; }
+.large-file-footer { font-size: 11px; border-top: 1px solid var(--table-line); border-bottom: 0; }
+#largeMetrics { flex: 1; min-width: 0; }
+.large-feature-editor { min-width: 180px; max-width: min(250px, 70vw); }
+.large-feature-editor input[type="color"] { width: 32px; height: 28px; padding: 2px; }
+.large-feature-editor input[type="checkbox"] { display: inline-block; width: 16px; height: 16px; margin-right: 6px; }
+@media (max-width: 760px) {
+  .large-file-dialog[open] { grid-template-rows: auto auto auto minmax(100px, 1fr) minmax(80px, 18dvh) auto; }
+  .large-file-toolbar :is(input, select) { max-width: 145px; }
+  #largeDatasets { flex: 0 1 153px; width: 153px; min-width: 0; max-width: calc(100% - 88px); }
+  .large-file-heading h2 { font-size: 14px; }
+  .large-file-dialog button { min-width: 32px; min-height: 32px; }
+  .large-file-toolbar input:focus { font-size: 16px; }
+  #largeMap :is(.leaflet-control-layers-toggle, .map-fullscreen-toggle) { width: 36px; height: 36px; flex-basis: 36px; }
+}
+.large-file-dialog.large-map-fullscreen[open] { grid-template-rows: minmax(0, 1fr); }
+.large-map-fullscreen > :not(#largeMap) { display: none; }
+#largeDatasetDlg { width: min(640px, calc(100vw - 24px)); min-width: 0; max-height: calc(100dvh - 24px); }
+.large-dataset-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.large-dataset-heading h3 { flex: 1; margin: 0; }
+#largeDatasetList { max-height: 60dvh; overflow: auto; }
+.large-dataset-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--table-line); }
+.large-dataset-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.large-dataset-row button { flex-shrink: 0; width: 32px; height: 32px; padding: 0; }
 .feature-description { max-height: min(180px, 30vh); overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; margin-bottom: 6px; font-size: 12px; line-height: 1.4; }
 .feature-description.formatted { white-space: normal; }
 .feature-description :is(p, h1, h2, h3, h4, h5, h6, ul, ol, dl, blockquote, pre) { margin-top: 4px; margin-bottom: 4px; }
@@ -732,7 +794,7 @@ dialog menu { display: flex; flex-direction: row-reverse; gap: 8px; padding: 0; 
   #layerList .kml-folder-name, #emptyUpload { font-size: 15px; }
   .feature-description { font-size: 13px; }
   #tableTitle, dialog p, dialog output, #aboutDlg p { font-size: 16px; }
-  #filter, dialog :is(input, textarea, select), .popup-form :is(input, textarea) { font-size: 16px; }
+  #filter, #largeSearch, dialog :is(input, textarea, select), .popup-form :is(input, textarea) { font-size: 16px; }
   button .action-icon,
   #layerList .layer-reorder svg, #layerList .layer-rename svg, #layerList .lmeta button svg, #layerList .kml-folder-row button svg,
   #tableBar button svg, table.attrs button svg, #aboutDlg .action-icon,
@@ -845,10 +907,10 @@ dialog menu { display: flex; flex-direction: row-reverse; gap: 8px; padding: 0; 
 }
 
 @media (max-width: 760px) {
-  #map .leaflet-control-address, #map .address-toggle, #map .address-form { height: 36px; }
-  #map .leaflet-control-address, #map .address-toggle { width: 36px; }
-  #map .address-form input { height: 36px; }
-  #map .address-form > button { width: 36px; height: 36px; flex-basis: 36px; }
+  :is(#map, #largeMap) .leaflet-control-address, :is(#map, #largeMap) .address-toggle, :is(#map, #largeMap) .address-form { height: 36px; }
+  :is(#map, #largeMap) .leaflet-control-address, :is(#map, #largeMap) .address-toggle { width: 36px; }
+  :is(#map, #largeMap) .address-form input { height: 36px; }
+  :is(#map, #largeMap) .address-form > button { width: 36px; height: 36px; flex-basis: 36px; }
   #emptyState { padding: 0 48px 32px; }
   #emptyUpload { width: min(240px, 100%); padding: 10px 12px; gap: 2px; border-radius: 8px; font-size: 14px; }
   #emptyState .big { font-size: 16px; margin-bottom: 2px; }
@@ -891,9 +953,9 @@ dialog menu { display: flex; flex-direction: row-reverse; gap: 8px; padding: 0; 
 :root[data-theme="dark"] #splitter { background: rgba(84, 89, 99, .8); }
 :root[data-theme="dark"] #splitter:hover { background: #8c98ab; }
 :root[data-theme="dark"] #tableBar { background: rgba(36, 38, 41, .5); }
-:root[data-theme="dark"] table.attrs th { background: #2a2d32; }
+:root[data-theme="dark"] table.attrs th, :root[data-theme="dark"] #largeTable th { background: #2a2d32; }
 :root[data-theme="dark"] table.attrs :is(th.rn, td.rn) { background: #25272b; color: var(--muted); }
-:root[data-theme="dark"] table.attrs tbody tr:not(.sel):hover td { background: #3a404a; }
+:root[data-theme="dark"] table.attrs tbody tr:not(.sel):hover td, :root[data-theme="dark"] #largeTable tbody tr:hover td { background: #3a404a; }
 :root[data-theme="dark"] table.attrs .sort { color: #b6c7df; }
 :root[data-theme="dark"] table.attrs .x { color: #b8bdc6; }
 :root[data-theme="dark"] table.attrs tr.sel td { background: #2f4e72; }
@@ -905,9 +967,9 @@ dialog menu { display: flex; flex-direction: row-reverse; gap: 8px; padding: 0; 
 :root[data-theme="dark"] table.attrs .x:hover:not(:disabled),
 :root[data-theme="dark"] table.attrs button[aria-label="Delete feature"]:hover:not(:disabled),
 :root[data-theme="dark"] #layerList button[aria-label="Delete layer"]:hover:not(:disabled) { background: #723b42; color: #ffd1d6; border-color: #723b42; }
-:root[data-theme="dark"] #map .leaflet-control-scale { background: rgba(36, 38, 41, .45); border-color: rgba(237, 240, 244, .18); box-shadow: 0 1px 3px rgba(0, 0, 0, .24); }
-:root[data-theme="dark"] #map .leaflet-control-scale-line { border-color: rgba(237, 240, 244, .65); }
-:root[data-theme="dark"] #map :is(.leaflet-control-layers label:has(input:checked), .leaflet-pm-toolbar .active > .leaflet-buttons-control-button) { background-color: #2b4667; color: #d3e6ff; }
+:root[data-theme="dark"] :is(#map, #largeMap) .leaflet-control-scale { background: rgba(36, 38, 41, .45); border-color: rgba(237, 240, 244, .18); box-shadow: 0 1px 3px rgba(0, 0, 0, .24); }
+:root[data-theme="dark"] :is(#map, #largeMap) .leaflet-control-scale-line { border-color: rgba(237, 240, 244, .65); }
+:root[data-theme="dark"] :is(#map, #largeMap) :is(.leaflet-control-layers label:has(input:checked), .leaflet-pm-toolbar .active > .leaflet-buttons-control-button) { background-color: #2b4667; color: #d3e6ff; }
 :root[data-theme="dark"] #emptyState { color: var(--ink); }
 :root[data-theme="dark"] #emptyUpload { background: rgba(36, 38, 41, .92); }
 :root[data-theme="dark"] #emptyUpload:hover { background: #34383e; }

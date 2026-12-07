@@ -10,6 +10,7 @@
   <script src="../lib/jszip.js"></script>
   <script src="../lib/togeojson.js"></script>
   <script src="../lib/sql-wasm.js"></script>
+  <script src="../js/name-sort.js"></script>
   <script src="../js/shapefile-writer.js"></script>
   <script src="../js/import-core.js"></script>
   <script>
@@ -2188,7 +2189,7 @@
           }
           if (width === 390) {
             assert(doc.querySelector('.leaflet-control-scale').parentElement.matches('.leaflet-bottom.leaflet-left'), 'Phone map scale is not bottom-left');
-            assert(rect.width === 44 && host.getComputedStyle(form).visibility === 'hidden' && form.inert, 'Phone address search is not initially an icon button');
+            assert(rect.width === 36 && host.getComputedStyle(form).visibility === 'hidden' && form.inert, 'Phone address search is not initially an icon button');
             toggle.click();
             const opening = await settleAddressMotion();
             assert(opening.some(animation => animation.transitionProperty === 'width'), 'Phone address search does not animate its width on opening');
@@ -2197,7 +2198,7 @@
             input.value = 'Retained query';
             form.querySelector('[type="reset"]').click();
             const closing = await settleAddressMotion();
-            assert(closing.some(animation => animation.transitionProperty === 'width') && control.getBoundingClientRect().width === 44 && form.inert && doc.activeElement === toggle && input.value === 'Retained query', 'Phone close button does not animate back to search without clearing the query');
+            assert(closing.some(animation => animation.transitionProperty === 'width') && control.getBoundingClientRect().width === 36 && form.inert && doc.activeElement === toggle && input.value === 'Retained query', 'Phone close button does not animate back to search without clearing the query');
             toggle.click();
             await settleAddressMotion();
             input.dispatchEvent(new host.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -3023,6 +3024,470 @@
         await waitFor(() => !doc.getElementById('dlg').open && !doc.getElementById('maskProgressDlg').open);
         assert(app.state.layers.length === 5 && doc.getElementById('toasts').textContent.includes('No features intersect'), 'Empty intersection created a layer or lacked feedback');
       }));
+      await test('OPFS streams compressed KML with forward styles, hidden folders and site technology codes', () => withLargeFileWorker(async call => {
+        const source = '<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Disk import</name><Folder><name>Descriptive folder</name>' +
+          '<Placemark><name>ABCDVM1</name><description><![CDATA[Caf\u00e9 & notes]]></description><styleUrl>#mapping</styleUrl><LineString><coordinates>149,-35 149.01,-35.01</coordinates></LineString></Placemark>' +
+          '<Placemark><name>ABCD</name><Point><coordinates>149,-35</coordinates></Point></Placemark></Folder>' +
+          '<Folder><name>Hidden</name><visibility>0</visibility><Placemark><name>EFGHFM1</name><Point><coordinates>149,-35</coordinates></Point></Placemark></Folder>' +
+          '<StyleMap id="mapping"><Pair><key>normal</key><styleUrl>#red</styleUrl></Pair></StyleMap><Style id="red"><LineStyle><color>ff0000ff</color><width>3</width></LineStyle></Style></Document></kml>';
+        const zip = new JSZip(); zip.file('doc.kml', source);
+        const file = new File([await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })], 'disk.kmz');
+        const metadata = await call('import', { file });
+        assert(metadata.count === 3 && metadata.folderCount === 2 && !metadata.folders && !metadata.blocks, 'Import did not retain bounded metadata summaries');
+        assert((await call('list')).find(dataset => dataset.id === metadata.id)?.folderCount === 2, 'Stored dataset summary lost its folder count');
+        const feature = await call('feature', { feature: 0 });
+        assert(feature.style.stroke === '#ff0000' && feature.style['stroke-width'] === 3 && feature.properties.description.includes('Caf\u00e9'), 'Streaming import lost forward styles or UTF-8 content');
+        const view = await call('viewport', { bounds: [148, -36, 150, -34], zoom: 15, technology: 1 << 21 });
+        assert(view.count === 2 && view.features.length === 2, 'Site markers did not inherit the cell technology code');
+        assert((await call('page', { offset: 0 })).count === 2, 'Hidden folder geometry was displayed');
+        assert((await call('page', { offset: 0, includeHidden: true })).count === 3, 'Visibility override did not include hidden table rows');
+        const hidden = await call('viewport', { bounds: [148, -36, 150, -34], zoom: 15, technology: 1 << 5, includeHidden: true });
+        assert(hidden.count === 1 && hidden.features.length === 1, 'Visibility override bypassed technology filtering or omitted hidden geometry');
+        await call('close');
+        const reopened = await call('open', { dataset: metadata.id });
+        assert(reopened.count === 3 && (await call('page', { offset: 0, search: 'notes' })).count === 1, 'Reopening or disk-backed attribute search failed');
+        feature.properties.description = 'Edited on disk';
+        await call('update', { feature: 0, value: feature });
+        for (const format of ['geojson', 'csv', 'kml', 'kmz']) {
+          const output = await call('export', { format });
+          const exported = await output.handle.getFile();
+          assert(exported.size > 0, `Empty streaming ${format} export`);
+          if (format !== 'kmz') assert((await exported.text()).includes('Edited on disk'), `${format} export lost a saved edit`);
+          if (format === 'kml') {
+            const xml = new DOMParser().parseFromString(await exported.text(), 'text/xml');
+            assert(!xml.querySelector('parsererror') && xml.querySelectorAll('Placemark').length === 3 && !xml.querySelector('Style[id]'), 'Streaming KML contains missing features or colliding shared style IDs');
+          }
+          if (format === 'kmz') {
+            const restored = await call('import', { file: new File([exported], 'roundtrip.kmz') });
+            assert(restored.count === 3 && (await call('feature', { feature: 0 })).properties.description === 'Edited on disk', 'Streamed KMZ did not round-trip');
+          }
+        }
+      }));
+      await test('OPFS preserves exact degenerate polygons when preview simplification fails', () => withLargeFileWorker(async call => {
+        const coordinates = '149,-35 149,-35 149,-35 149,-35';
+        const source = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Collapsed sector</name><Polygon><outerBoundaryIs><LinearRing><coordinates>${coordinates}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Document></kml>`;
+        const metadata = await call('import', { file: new File([source], 'degenerate.kml') });
+        assert(metadata.count === 1, 'Degenerate polygon aborted the dataset import');
+        const feature = await call('feature', { feature: 0 });
+        const exact = JSON.stringify(feature.geometry);
+        const view = await call('viewport', { bounds: [148, -36, 150, -34], zoom: 12 });
+        assert(view.features.length === 1 && JSON.stringify(view.features[0].feature.geometry) === exact, 'Preview fallback changed the original coordinates');
+        feature.properties.name = 'Saved collapsed sector';
+        await call('update', { feature: 0, value: feature });
+        const saved = await call('feature', { feature: 0 });
+        assert(saved.properties.name === 'Saved collapsed sector' && JSON.stringify(saved.geometry) === exact, 'Saving a degenerate polygon failed or changed its coordinates');
+      }));
+      await test('OPFS bounds viewport geometry, aggregates dense overviews and reuses known features', () => withLargeFileWorker(async call => {
+        const content = Array.from({ length: 3000 }, (_, id) => `<Placemark><name>ABCDVM${id}</name><Point><coordinates>${149 + id % 100 * .001},${-35 + Math.floor(id / 100) * .001}</coordinates></Point></Placemark>`).join('');
+        const metadata = await call('import', { file: new File([`<kml xmlns="http://www.opengis.net/kml/2.2"><Document>${content}</Document></kml>`], 'dense.kml') });
+        assert(metadata.count === 3000, 'Streaming import dropped features');
+        const dense = await call('viewport', { bounds: [148, -36, 150, -34], zoom: 15, scaleMeters: 20000, budget: 16 * 1024 * 1024 });
+        assert(dense.aggregate && dense.features.length === 0 && dense.clusters.length <= 256, 'Dense viewport exceeded the rendering limit');
+        assert(dense.clusters.reduce((sum, cluster) => sum + cluster.count, 0) === 3000, 'Overview aggregates lost features');
+        let previousCount = 0;
+        for (const [scaleMeters, level] of [[10000, 'sites'], [5000, 'detailed'], [3000, 'expanded'], [1000, 'most'], [500, 'exact']]) {
+          const view = await call('viewport', { bounds: [148, -36, 150, -34], zoom: 15, scaleMeters, budget: 16 * 1024 * 1024 });
+          assert(view.level === level && !view.aggregate && view.features.length >= previousCount && view.features.length > 0, `Geometry did not increase at ${scaleMeters} metres`);
+          assert(view.bytes <= 16 * 1024 * 1024 && view.features.length + view.clusters.reduce((sum, cluster) => sum + cluster.count, 0) === 3000, 'Progressive view exceeded its budget or lost features');
+          previousCount = view.features.length;
+        }
+        assert(previousCount === 3000, 'Closer than 1 km did not show all geometry within budget');
+        const options = { bounds: [148.9999, -35.0001, 149.0004, -34.9996], zoom: 15, budget: 4 * 1024 * 1024 };
+        const sparse = await call('viewport', options);
+        assert(!sparse.aggregate && sparse.features.length === 1 && sparse.bytes <= options.budget, 'Sparse viewport did not use bounded exact geometry');
+        const warm = await call('viewport', { ...options, known: sparse.features.map(feature => feature.id) });
+        assert(warm.features.length === 1 && warm.features[0].feature === undefined, 'Warm viewport reread or retransmitted known geometry');
+        const page = await call('page', { offset: 50 });
+        assert(page.rows.length === 50 && page.rows[0].id === 50 && page.count === 3000, 'Disk-backed pagination is incorrect');
+      }));
+      await test('OPFS prioritizes polygons over earlier label records from 3 km without grouping circles', () => withLargeFileWorker(async call => {
+        const description = 'Details '.repeat(512);
+        const labels = Array.from({ length: 600 }, () => `<Placemark><name>N</name><description>${description}</description><Point><coordinates>149,-35</coordinates></Point></Placemark>`).join('');
+        const polygons = Array.from({ length: 240 }, (_, index) => `<Placemark><name>ABCDCM${index}</name><description>${description}</description><Polygon><outerBoundaryIs><LinearRing><coordinates>149,-35 149.001,-35 149.001,-35.001 149,-35.001 149,-35</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
+        await call('import', { file: new File([`<kml xmlns="http://www.opengis.net/kml/2.2"><Document>${labels}${polygons}</Document></kml>`], 'polygons-after-labels.kml') });
+        const options = { bounds: [148.99, -35.01, 149.01, -34.99], zoom: 13, budget: 1024 * 1024 };
+        const overview = await call('viewport', { ...options, scaleMeters: 5000 });
+        assert(overview.clusters.length > 0, 'Coarser view did not retain bounded overview groups');
+        for (const scaleMeters of [3000, 2000, 1000, 500]) {
+          const view = await call('viewport', { ...options, scaleMeters });
+          const shapes = view.features.filter(item => item.feature.geometry.type === 'Polygon');
+          assert(!view.aggregate && !view.clusters.length, 'Grouping circles still cover the close-up polygon view');
+          assert(shapes.length === 240 && shapes.length > view.features.length / 2, 'Earlier labels displaced polygon geometry from the close-up budget');
+          assert(shapes.length > overview.features.filter(item => item.feature.geometry.type === 'Polygon').length, '3 km did not show more polygons than the 5 km view');
+          assert(view.bytes <= options.budget && view.omitted > 0 && view.features.length + view.omitted === 840, 'Close-up query exceeded its budget or lost deferred feature counts');
+          assert(view.features.every(item => !('description' in item.feature.properties)), 'Close-up cache contains full attribute descriptions');
+          const warm = await call('viewport', { ...options, scaleMeters, known: view.features.map(item => item.id) });
+          assert(warm.features.length === view.features.length && warm.features.every(item => !item.feature), 'Close-up query retransmitted known geometry');
+        }
+        const original = await call('feature', { feature: 600 });
+        assert(original.properties.description.includes(description.trim()) && original.geometry.coordinates[0].length === 5, 'Display budgeting changed exact source attributes or geometry');
+      }));
+      await test('OPFS refines geometry at the displayed metric scale without changing exact coordinates', () => withLargeFileWorker(async call => {
+        const coordinates = Array.from({ length: 257 }, (_, index) => `${149 + index * .00001},${-35 + Math.sin(index * .1) * .0003}`).join(' ');
+        await call('import', { file: new File([`<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><LineString><coordinates>${coordinates}</coordinates></LineString></Placemark></Document></kml>`], 'detail.kml') });
+        const original = JSON.stringify((await call('feature', { feature: 0 })).geometry);
+        let previous = 0;
+        for (const scaleMeters of [10000, 5000, 1000, 500]) {
+          const view = await call('viewport', { bounds: [148, -36, 150, -34], zoom: 15, scaleMeters });
+          const count = view.features[0].feature.geometry.coordinates.length;
+          assert(count > previous, `Coordinate detail did not increase at ${scaleMeters} metres`);
+          previous = count;
+        }
+        assert(previous === 257 && JSON.stringify((await call('feature', { feature: 0 })).geometry) === original, 'Display refinement changed the exact geometry');
+      }));
+      await test('OPFS stored datasets can be deleted without opening them or changing unrelated data', () => withEditor(async (host, doc) => {
+        const mode = host.__largeFileMode;
+        const manager = doc.getElementById('largeDatasetDlg');
+        const owned = new Set();
+        const wait = async predicate => {
+          for (let attempt = 0; attempt < 150; attempt++) { if (predicate()) return; await pause(); }
+          throw new Error('Stored dataset deletion did not settle');
+        };
+        await mode.open();
+        const baseline = (await mode.call('list')).map(dataset => dataset.id).sort().join();
+        try {
+          for (const name of ['First stored dataset', 'Second stored dataset']) {
+            await mode.importFile(new host.File([kml.replace('Styled line', name)], 'delete-test.kml'));
+            owned.add(mode.metadata.id);
+          }
+          const [first, second] = [...owned];
+          doc.getElementById('largeDelete').click();
+          await wait(() => manager.open);
+          const button = id => manager.querySelector(`button[data-dataset="${id}"]`);
+          host.confirm = () => false;
+          button(first).click();
+          assert((await mode.call('list')).some(dataset => dataset.id === first), 'Cancelled deletion removed a dataset');
+          host.confirm = () => true;
+          button(first).click();
+          await wait(() => !button(first));
+          assert(mode.metadata?.id === second, 'Deleting an unopened dataset changed the active workspace');
+          button(second).click();
+          await wait(() => !button(second) && !mode.metadata);
+          assert((await mode.call('list')).map(dataset => dataset.id).sort().join() === baseline, 'Deletion removed unrelated stored data');
+          assert(!doc.querySelector('#largeTable tbody tr') && doc.getElementById('largePage').textContent === '0 / 0', 'Deleting active data retained stale table rows');
+          assert(!host.localStorage.getItem(`geoeditor-large-view-${second}`), 'Deletion retained saved view settings');
+        } finally {
+          if (manager.open) manager.close();
+          for (const dataset of owned) await mode.call('remove', { dataset }).catch(() => {});
+          doc.getElementById('largeFileDlg').close();
+        }
+      }));
+      await test('OPFS rejects invalid XML and multiple-document archives without retaining partial imports', () => withLargeFileWorker(async call => {
+        const before = (await call('list')).map(dataset => dataset.id).sort().join(',');
+        for (const source of ['<!DOCTYPE kml><kml/>', '<kml><Placemark>', '<html/>']) {
+          let rejected = false;
+          try { await call('import', { file: new File([source], 'invalid.kml') }); } catch { rejected = true; }
+          assert(rejected, 'Invalid KML was accepted');
+        }
+        const archive = await zipFile('multiple.kmz', [{ name: 'doc.kml', data: kml }, { name: 'other.kml', data: kml }]);
+        let rejected = false;
+        try { await call('import', { file: archive }); } catch { rejected = true; }
+        assert(rejected && (await call('list')).map(dataset => dataset.id).sort().join(',') === before, 'Rejected import retained a partial dataset');
+      }));
+      await test('OPFS map controls switch basemaps, search addresses and restore fullscreen layouts', () => withEditor(async (host, doc) => {
+        const mode = host.__largeFileMode;
+        const dialog = doc.getElementById('largeFileDlg');
+        const wait = async predicate => {
+          for (let attempt = 0; attempt < 150; attempt++) { if (predicate()) return; await pause(); }
+          throw new Error('Large-file navigation did not settle');
+        };
+        const close = () => new Promise(resolve => { dialog.addEventListener('close', resolve, { once: true }); dialog.close(); });
+        await mode.open();
+        try {
+          const container = mode.map.getContainer();
+          const picker = container.querySelector('.leaflet-control-layers-toggle');
+          picker.click();
+          assert(picker.getAttribute('aria-expanded') === 'true', 'Large-file basemap menu did not open');
+          const labels = [...container.querySelectorAll('.leaflet-control-layers label')];
+          labels.find(label => label.textContent.trim() === 'Blank').querySelector('input').click();
+          let tiles = 0;
+          mode.map.eachLayer(layer => { if (layer instanceof host.L.TileLayer) tiles++; });
+          assert(tiles === 0, 'Blank basemap retained imagery tiles');
+          labels.find(label => label.textContent.trim() === 'Standard').querySelector('input').click();
+          mode.map.eachLayer(layer => { if (layer instanceof host.L.TileLayer && layer._url.includes('openstreetmap')) tiles++; });
+          assert(tiles === 1, 'Standard basemap did not replace Blank');
+          picker.dispatchEvent(new host.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          const normalCenter = host.__geoEditor.map.getCenter();
+          const nativeFetch = host.fetch;
+          host.fetch = async (...args) => String(args[0]).includes('geocode.arcgis.com')
+            ? { ok: true, json: async () => ({ candidates: [{ address: 'Sydney test address', location: { x: 151.2093, y: -33.8688 } }] }) }
+            : nativeFetch(...args);
+          const form = container.querySelector('.address-form');
+          form.querySelector('input').value = 'Sydney';
+          form.dispatchEvent(new host.Event('submit', { bubbles: true, cancelable: true }));
+          await wait(() => form.querySelector('.address-results button'));
+          form.querySelector('.address-results button').click();
+          await wait(() => mode.map.distance(mode.map.getCenter(), [-33.8688, 151.2093]) < 1000);
+          assert(host.__geoEditor.map.getCenter().equals(normalCenter), 'Large-file address search moved the normal map');
+          host.fetch = nativeFetch;
+          doc.getElementById('largeStatus').textContent = 'A dataset with a long descriptive name and 176,493 features stored on disk';
+          for (const width of [1440, 390, 320]) {
+            host.frameElement.style.width = `${width}px`;
+            await new Promise(resolve => host.requestAnimationFrame(() => host.requestAnimationFrame(resolve)));
+            container.querySelector('.leaflet-control-address').getAnimations({ subtree: true }).forEach(animation => animation.finish());
+            picker.click();
+            const menu = container.querySelector('.leaflet-control-layers-list').getBoundingClientRect();
+            const mapBounds = container.getBoundingClientRect();
+            assert(dialog.scrollWidth <= host.innerWidth && mapBounds.width <= host.innerWidth, 'Long status text widened the large-file workspace');
+            assert(menu.bottom <= mapBounds.bottom + 1 && menu.left >= mapBounds.left && menu.right <= mapBounds.right, 'Basemap menu extends outside the large-file map');
+            picker.click();
+            const before = mode.map.project(mode.map.getCenter(), mode.map.getZoom());
+            const button = container.querySelector('.map-fullscreen-toggle');
+            button.click();
+            assert(dialog.classList.contains('large-map-fullscreen') && button.getAttribute('aria-pressed') === 'true', 'Map-only fullscreen did not activate');
+            assert(container.getBoundingClientRect().height >= host.innerHeight - 1 && host.getComputedStyle(doc.querySelector('.large-file-toolbar')).display === 'none', 'Fullscreen did not reclaim the workspace');
+            assert(mode.map.project(mode.map.getCenter(), mode.map.getZoom()).distanceTo(before) <= 1, 'Fullscreen changed the geographic center');
+            button.dispatchEvent(new host.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            assert(dialog.open && !dialog.classList.contains('large-map-fullscreen') && button.getAttribute('aria-pressed') === 'false', 'Escape closed the dataset instead of restoring the layout');
+            assert(host.getComputedStyle(doc.querySelector('.large-file-toolbar')).display !== 'none', 'Exiting fullscreen did not restore controls');
+            const address = container.querySelector('.leaflet-control-address');
+            if (width <= 760) {
+              assert(address.getBoundingClientRect().width === 36 && form.inert, 'Phone address search did not collapse to its usual icon');
+              address.querySelector('.address-toggle').click();
+              assert(!form.inert && address.classList.contains('address-open'), 'Phone address search did not open');
+              form.querySelector('input').dispatchEvent(new host.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+              assert(dialog.open && form.inert, 'Closing address search closed the large-file workspace');
+            }
+          }
+          container.querySelector('.map-fullscreen-toggle').click();
+          await close();
+          await mode.open();
+          assert(!dialog.classList.contains('large-map-fullscreen') && doc.querySelectorAll('#largeMap .leaflet-control-address').length === 1, 'Reopening retained fullscreen or duplicated map controls');
+        } finally { if (dialog.open) await close(); }
+      }));
+      await test('OPFS geometry uses the same KML styles as the normal view', () => withEditor(async (host, doc) => {
+        const source = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+          <Style id="point"><IconStyle><color>8000ff00</color><scale>1.5</scale></IconStyle><LabelStyle><color>ff00ffff</color></LabelStyle></Style>
+          <Style id="label"><IconStyle><color>ff00ffff</color><scale>0</scale></IconStyle><LabelStyle><color>ff00ffff</color></LabelStyle></Style>
+          <Style id="shape"><LineStyle><color>800000ff</color><width>3.5</width></LineStyle><PolyStyle><color>4000ff00</color></PolyStyle></Style>
+          <Placemark><name>ABCD</name><styleUrl>#point</styleUrl><Point><coordinates>149,-35</coordinates></Point></Placemark>
+          <Placemark><name>N</name><styleUrl>#label</styleUrl><Point><coordinates>149.001,-35</coordinates></Point></Placemark>
+          <Placemark><name>Road</name><styleUrl>#shape</styleUrl><LineString><coordinates>149,-35 149.002,-35.002</coordinates></LineString></Placemark>
+          <Placemark><name>Sector</name><styleUrl>#shape</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>149,-35 149.003,-35 149.003,-35.003 149,-35</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+        </Document></kml>`;
+        const app = host.__geoEditor;
+        const mode = host.__largeFileMode;
+        let dataset = null;
+        await app.handleFiles([new host.File([source], 'rendering.kml')]);
+        const normal = new Map(app.state.active.group.getLayers().map(leaf => [leaf.feature.properties.name, leaf]));
+        app.map.setView([-35, 149], 14, { animate: false });
+        await mode.open();
+        try {
+          await mode.importFile(new host.File([source], 'rendering.kml'));
+          dataset = mode.metadata.id;
+          for (const zoom of [14, 13, 12]) {
+            app.map.setZoom(zoom, { animate: false });
+            mode.map.setView([-35, 149], zoom, { animate: false });
+            await mode.refresh(true);
+            for (let attempt = 0; attempt < 150 && mode.metrics.loaded !== 4; attempt++) await pause();
+            assert(mode.metrics.loaded === 4, 'Styled geometry did not enter the viewport');
+            const displayed = new Map();
+            mode.map.eachLayer(leaf => { if (leaf.feature && leaf.setStyle && !leaf.eachLayer) displayed.set(leaf.feature.properties.name, leaf); });
+            for (const [name, expected] of normal) {
+              const actual = displayed.get(name);
+              assert(actual, `${name} was not rendered`);
+              const appearance = host.KmlRendering.appearance(expected, { zoom, color: app.state.active.color });
+              for (const [property, value] of Object.entries(appearance)) assert(actual.options[property] === value, `${name} ${property} differs between large-file and normal rendering at zoom ${zoom}`);
+              if (actual instanceof host.L.CircleMarker) assert(actual.getRadius() === appearance.radius, `${name} radius did not follow map zoom`);
+            }
+            const siteLabel = displayed.get('ABCD').getTooltip();
+            if (zoom === 13) {
+              let groups = 0;
+              mode.map.eachLayer(leaf => { if (leaf instanceof host.L.CircleMarker && !leaf.feature) groups++; });
+              assert(groups === 0, 'Grouping circles remained visible at the 1 km scale');
+            }
+            assert(siteLabel?.options.className.includes('kml-site-label') && siteLabel.getContent().textContent === 'ABCD', 'Site label does not use normal KML styling');
+            assert(siteLabel.getContent().style.color === 'rgb(255, 255, 0)' && siteLabel.getElement()?.isConnected, 'Site label lost its source color or was not placed');
+            const letter = displayed.get('N').getTooltip();
+            if (zoom >= 13) assert(letter?.getContent().textContent === 'N' && letter.options.direction === 'center' && letter.getElement()?.isConnected, 'Close-up KML letter was not centered and visible');
+            else assert(!letter, 'KML letter appeared above the normal close-up scale');
+            for (const tooltip of [siteLabel, letter].filter(Boolean)) {
+              const label = tooltip.getElement();
+              const style = host.getComputedStyle(label);
+              assert(style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderTopWidth === '0px' && style.boxShadow === 'none', 'KML text has a tooltip fill, outline or shadow');
+              assert(host.getComputedStyle(label, '::before').display === 'none', 'KML text has a tooltip arrow');
+            }
+            if (zoom === 12) {
+              siteLabel.getContent().click();
+              for (let attempt = 0; attempt < 150 && doc.querySelector('.large-feature-editor h4')?.textContent !== 'ABCD'; attempt++) await pause();
+              assert(doc.querySelector('.large-feature-editor h4')?.textContent === 'ABCD' && !app.state.selected, 'Label click opened the wrong feature or changed normal-map selection');
+            }
+          }
+        } finally {
+          if (dataset) await mode.call('remove', { dataset });
+          doc.getElementById('largeFileDlg').close();
+        }
+      }));
+      await test('OPFS automatically sizes the cache per imported file and preserves manual dataset preferences', () => withEditor(async (host, doc) => {
+        const mode = host.__largeFileMode;
+        const megabyte = 1024 * 1024;
+        for (const [bytes, expected] of [[undefined, 8], [0, 8], [-1, 8], [NaN, 8], [Infinity, 8], [1, 4], [10 * megabyte - 1, 4], [10 * megabyte, 8], [50 * megabyte - 1, 8], [50 * megabyte, 16], [150 * megabyte - 1, 16], [150 * megabyte, 32], [1024 * megabyte, 32]]) {
+          assert(mode.cacheBudgetForFile(bytes) === expected, `Unexpected cache preset for ${bytes} source bytes`);
+        }
+        const owned = new Set();
+        await mode.open();
+        try {
+          const selector = doc.getElementById('largeBudget');
+          selector.value = '32';
+          const source = new host.File([kml], 'auto-cache-first.kml');
+          const importing = mode.importFile(source);
+          assert(selector.value === '4', 'Import did not immediately adjust the cache to its source file size');
+          await importing;
+          assert(mode.metadata && mode.metadata.sourceBytes === source.size && mode.metrics.budget === 4 * megabyte, 'Import did not retain the automatic cache preset');
+          const first = mode.metadata.id; owned.add(first);
+          selector.value = '32';
+          selector.dispatchEvent(new host.Event('change', { bubbles: true }));
+          assert(JSON.parse(host.localStorage.getItem(`geoeditor-large-view-${first}`)).budget === '32', 'Manual cache adjustment was not saved');
+          await mode.importFile(new host.File([kml], 'auto-cache-second.kml'));
+          assert(mode.metadata && mode.metadata.id !== first, 'Second dataset did not import');
+          owned.add(mode.metadata.id);
+          assert(selector.value === '4' && mode.metrics.budget === 4 * megabyte, 'New import inherited the previous dataset cache instead of sizing automatically');
+          const datasets = doc.getElementById('largeDatasets');
+          datasets.value = first;
+          datasets.dispatchEvent(new host.Event('change', { bubbles: true }));
+          for (let attempt = 0; attempt < 150 && (mode.metadata?.id !== first || selector.disabled || selector.value !== '32'); attempt++) await pause();
+          assert(mode.metadata?.id === first && selector.value === '32', 'Reopening overwrote the saved manual cache setting');
+          await mode.call('page', { offset: 0 });
+        } finally {
+          for (const dataset of owned) await mode.call('remove', { dataset }).catch(() => {});
+          doc.getElementById('largeFileDlg').close();
+        }
+      }));
+      await test('OPFS workspace renders bounded geometry, edits exact features and fits phone layouts', () => withEditor(async (host, doc) => {
+        const mode = host.__largeFileMode;
+        let dataset = null;
+        await mode.open();
+        assert(mode.map, 'Dataset controls became ready before the map initialized');
+        try {
+          assert(doc.querySelector('#largeMap .leaflet-control-layers-toggle svg') && doc.querySelectorAll('#largeMap .basemap-preview').length === 4, 'Large-file basemap picker is missing the usual choices');
+          assert(doc.querySelector('#largeMap .leaflet-control-scale') && doc.querySelector('#largeMap .leaflet-control-zoom-in svg'), 'Large-file scale or zoom icons are missing');
+          const title = 'A large dataset with a deliberately long title that must stay inside the stored dataset selector';
+          const hiddenKml = kml.replace('Styled line', title).replace('<Placemark>', '<Folder><visibility>0</visibility><Placemark>').replace('</Placemark>', '</Placemark></Folder>');
+          await mode.importFile(new host.File([hiddenKml], 'workspace.kml'));
+          assert(mode.metadata?.count === 1, `Import failed: ${doc.getElementById('largeStatus').textContent}`);
+          dataset = mode.metadata.id;
+          assert(doc.getElementById('largeDatasets').selectedOptions[0].textContent === mode.metadata.name, 'Dataset selector includes a feature count');
+          assert(doc.querySelector('#largeDatasets selectedcontent'), 'Dataset refresh removed the cropped selected-title content');
+          assert(host.getComputedStyle(doc.querySelector('#largeDatasets > button')).boxShadow === 'none', 'Dataset title has a nested button shadow');
+          assert(doc.querySelector('#largeTechnology selectedcontent'), 'Technology options removed the centered selection content');
+          assert(host.getComputedStyle(doc.querySelector('.large-file-heading small')).alignSelf === 'flex-end', 'Experimental tag is not bottom-aligned');
+          for (const theme of ['light', 'dark']) {
+            doc.documentElement.dataset.theme = theme;
+            const style = node => host.getComputedStyle(node);
+            const normalFilter = style(doc.getElementById('filter'));
+            const diskFilter = style(doc.getElementById('largeSearch'));
+            for (const property of ['backgroundColor', 'borderRadius', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']) assert(diskFilter[property] === normalFilter[property], `Large-file filter ${property} differs in ${theme} theme`);
+            const normalScale = style(doc.querySelector('#map .leaflet-control-scale'));
+            const diskScale = style(doc.querySelector('#largeMap .leaflet-control-scale'));
+            assert(diskScale.backgroundColor === normalScale.backgroundColor && diskScale.borderColor === normalScale.borderColor, `Large-file scale differs in ${theme} theme`);
+            for (const label of doc.querySelectorAll('.large-file-toolbar label, .large-file-status label')) assert(style(label).marginBottom === '0px', 'Dialog label margins prevent vertical alignment');
+            assert(style(doc.getElementById('largeStatus')).marginBottom === '0px', 'Status has a bottom margin');
+          }
+          assert(Math.abs(doc.getElementById('largeDatasets').getBoundingClientRect().width - 357) <= 1 && host.getComputedStyle(doc.getElementById('largeDatasets')).textOverflow === 'clip', 'Dataset selector did not shrink by 15% or does not crop overflow');
+          assert(!mode.metrics.loaded && !doc.querySelectorAll('#largeTable tbody tr').length, 'Hidden dataset was displayed without an override');
+          doc.getElementById('largeShowHidden').click();
+          mode.map.setZoom(12, { animate: false });
+          for (let attempt = 0; attempt < 150 && (!mode.metrics.loaded || doc.querySelectorAll('#largeTable tbody tr').length !== 1); attempt++) await pause();
+          assert(mode.metrics.loaded === 1 && mode.metrics.cacheBytes <= mode.metrics.budget, 'Viewport failed or exceeded its cache budget');
+          assert(doc.querySelectorAll('#largeTable tbody tr').length === 1, 'Disk-backed table was not displayed');
+          assert((await mode.call('page', { offset: 0 })).count === 0, 'Visibility override modified the stored KML visibility');
+          assert(JSON.parse(host.localStorage.getItem(`geoeditor-large-view-${dataset}`))?.includeHidden === true, 'Visibility override preference was not saved');
+          const blank = [...doc.querySelectorAll('#largeMap .leaflet-control-layers label')].find(label => label.textContent.trim() === 'Blank');
+          blank.querySelector('input').click();
+          assert(JSON.parse(host.localStorage.getItem(`geoeditor-large-view-${dataset}`))?.basemap === 'Blank', 'Dataset basemap preference was not saved');
+          let backend = null;
+          mode.map.eachLayer(leaf => { if (leaf instanceof host.L.Canvas) backend = leaf; });
+          assert(backend, 'Large-file vector renderer missing');
+          host.L.Util.cancelAnimFrame(backend._redrawRequest);
+          backend._redraw();
+          const midpoint = mode.map.latLngToLayerPoint([-35, 149]).add(mode.map.latLngToLayerPoint([-34, 150])).divideBy(2).subtract(backend._bounds.min);
+          let pixels;
+          if (backend._gpu) {
+            backend._gpu.render(backend._stage);
+            const context = backend._gpu.gl;
+            pixels = new Uint8Array(5 * 5 * 4);
+            context.readPixels(Math.round(midpoint.x) - 2, backend._container.height - Math.round(midpoint.y) - 3, 5, 5, context.RGBA, context.UNSIGNED_BYTE, pixels);
+            assert(backend._gpu.resolution === 1, 'Large-file renderer exceeded the pixel-resolution budget');
+          } else {
+            const scale = host.L.Browser.retina ? 2 : 1;
+            pixels = backend._ctx.getImageData(Math.round(midpoint.x * scale) - 2, Math.round(midpoint.y * scale) - 2, 5, 5).data;
+          }
+          assert(pixels.some((value, index) => index % 4 === 3 && value > 0), 'Large-file geometry rendered a blank canvas');
+          await mode.selectFeature(0);
+          const editor = doc.querySelector('.large-feature-editor');
+          assert(editor && editor.querySelector('[data-field="name"]'), 'Exact feature editor missing');
+          editor.querySelector('[data-field="name"]').value = 'Saved road';
+          let editing = null;
+          mode.map.eachLayer(leaf => { if (leaf._diskId === 0) editing = leaf; });
+          editor.querySelector('input[type="checkbox"]').click();
+          assert(editing?.pm?.enabled(), 'Exact geometry editing did not enable');
+          editing.setLatLngs([[-35, 149.001], [-34, 150]]);
+          editor.querySelector('button').click();
+          for (let attempt = 0; attempt < 150 && !doc.getElementById('largeStatus').textContent.includes('Feature saved'); attempt++) await pause();
+          const saved = await mode.call('feature', { feature: 0 });
+          assert(saved.properties.name === 'Saved road' && saved.geometry.coordinates[0][0] === 149.001, 'Editor failed to save exact attributes or geometry');
+          mode.map.closePopup();
+          for (const [latitude, zoom] of [[-35, 10], [-35, 11], [-35, 13], [-35, 14], [60, 10]]) {
+            mode.map.setView([latitude, 149], zoom, { animate: false });
+            const label = doc.querySelector('#largeMap .leaflet-control-scale-line').textContent;
+            const scaleMeters = Number.parseFloat(label) * (label.includes('km') ? 1000 : 1);
+            const level = scaleMeters > 10000 ? 'overview' : scaleMeters > 5000 ? 'sites' : scaleMeters > 3000 ? 'detailed' : scaleMeters > 1000 ? 'expanded' : scaleMeters >= 1000 ? 'most' : 'exact';
+            for (let attempt = 0; attempt < 150 && !doc.getElementById('largeMetrics').textContent.includes(`${level} features`); attempt++) await pause();
+            assert(doc.getElementById('largeMetrics').textContent.includes(`${level} features`), `Displayed ${label} scale at latitude ${latitude} did not select ${level} detail`);
+          }
+          mode.map.setView([-35, 149], 12, { animate: false });
+          for (let attempt = 0; attempt < 100 && mode.map._panAnim?._inProgress; attempt++) await pause();
+          const center = mode.map.getCenter();
+          for (const width of [1440, 390, 320]) {
+            host.frameElement.style.width = `${width}px`;
+            host.dispatchEvent(new host.Event('resize'));
+            await pause();
+            const panel = doc.getElementById('largeFileDlg');
+            panel.getAnimations({ subtree: true }).filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).forEach(animation => animation.finish());
+            const bounds = panel.getBoundingClientRect();
+            assert(bounds.width <= host.innerWidth + 1 && panel.scrollWidth <= panel.clientWidth + 1, `Large-file workspace overflows at ${width}px`);
+            const datasetBounds = doc.getElementById('largeDatasets').getBoundingClientRect();
+            const titleBounds = doc.querySelector('#largeDatasets selectedcontent').getBoundingClientRect();
+            assert(titleBounds.left >= datasetBounds.left && titleBounds.right <= datasetBounds.right, `Selected title overflows its field at ${width}px`);
+            for (const id of ['largeDatasets', 'largeTechnology', 'largeFormat', 'largeBudget']) {
+              const field = doc.getElementById(id);
+              const fieldBounds = field.getBoundingClientRect();
+              const content = field.querySelector('selectedcontent');
+              const contentBounds = content.getBoundingClientRect();
+              assert(host.getComputedStyle(content).textAlign === 'left' && Math.abs(contentBounds.top + contentBounds.height / 2 - fieldBounds.top - fieldBounds.height / 2) <= 1, `Select text is not left-aligned and vertically centered at ${width}px`);
+            }
+            const technology = doc.getElementById('largeTechnology');
+            const context = doc.createElement('canvas').getContext('2d'); context.font = host.getComputedStyle(technology).font;
+            const longest = Math.max(...[...technology.options].map(option => context.measureText(option.textContent).width));
+            assert(technology.clientWidth >= longest + 24, `Technology selector crops its longest entry at ${width}px`);
+            for (const id of ['largeFormat', 'largeBudget']) {
+              const selector = doc.getElementById(id);
+              const originalValue = selector.value;
+              context.font = host.getComputedStyle(selector).font;
+              const optionLongest = Math.max(...[...selector.options].map(option => context.measureText(option.textContent).width));
+              const selectorWidth = selector.getBoundingClientRect().width;
+              for (const option of selector.options) {
+                selector.value = option.value;
+                assert(Math.abs(selector.getBoundingClientRect().width - selectorWidth) <= 1 && selector.clientWidth >= optionLongest + 24, `${id} changes width or crops its longest entry at ${width}px`);
+                const contentBounds = selector.querySelector('selectedcontent').getBoundingClientRect();
+                const selectorBounds = selector.getBoundingClientRect();
+                const textRange = doc.createRange();
+                textRange.selectNodeContents(selector.querySelector('selectedcontent'));
+                const textBounds = textRange.getBoundingClientRect();
+                assert(textBounds.left >= contentBounds.left - .5 && textBounds.right <= contentBounds.right + .5, `${id} label ${option.textContent} is clipped inside its text area at ${width}px`);
+                assert(Math.abs(contentBounds.top + contentBounds.height / 2 - selectorBounds.top - selectorBounds.height / 2) <= 1, `${id} text is not vertically centered at ${width}px`);
+              }
+              selector.value = originalValue;
+            }
+            assert(doc.getElementById('largeMap').getBoundingClientRect().height >= 160, 'Map viewport collapsed');
+            assert(doc.getElementById('largeSearch').getBoundingClientRect().width >= 130, 'Attribute search became too narrow to use');
+            assert(mode.map.project(mode.map.getCenter()).distanceTo(mode.map.project(center)) <= 1, `Map center shifted during resize at ${width}px`);
+          }
+        } finally {
+          if (dataset) await mode.call('remove', { dataset });
+          doc.getElementById('largeFileDlg').close();
+        }
+      }));
       await test('Drawn polygons default to outlines and expose independent outline and fill colours', () => withEditor(async (host, doc) => {
         const app = host.__geoEditor;
         await app.handleFiles([jsonFile(collection([host.turf.bboxPolygon([148, -36, 150, -34])]), 'polygon-style.geojson')]);
@@ -3577,6 +4042,47 @@
         other.fire('click', { latlng: other.getLatLng() });
         app.map.closePopup();
         assert(node.getRadius() === 2, 'Deselection did not restore zoom-dependent size');
+      }));
+      await test('Technology digit G is Concept in normal and large-file filters', () => withEditor(async (host, doc) => {
+        const source = `<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Concept sites</name>
+          <Placemark><name>ABCD</name><Point><coordinates>149,-35</coordinates></Point></Placemark>
+          <Placemark><name>ABCDGM1</name><Point><coordinates>149.001,-35</coordinates></Point></Placemark>
+          <Placemark><name>ABCDVM1</name><Point><coordinates>149.002,-35</coordinates></Point></Placemark>
+        </Document></kml>`;
+        const app = host.__geoEditor;
+        const mode = host.__largeFileMode;
+        await app.handleFiles([new host.File([source], 'concept.kml')]);
+        const layer = app.state.active;
+        const filter = doc.querySelector(`#layerList li[data-layer-id="${layer.id}"] .layer-technology-filter`);
+        const concept = filter.querySelector('input[value="Concept"]');
+        const digit = filter.querySelector('input[value="G"]');
+        assert(concept && digit && digit.closest('fieldset') === concept.closest('fieldset'), 'G is not in the Concept technology category');
+        assert(digit.parentElement.textContent.trim() === 'G · Concept' && !digit.parentElement.textContent.includes('MHz'), 'Normal G label is not Concept');
+        filter.querySelector('input[value="all"]').click();
+        concept.click();
+        assert(layer.technologyDigits.join() === 'G', 'Concept category did not select G');
+        const leaves = new Map(layer.group.getLayers().map(leaf => [leaf.feature.properties.name, leaf]));
+        assert(layer.technologyIndex.codes.get(leaves.get('ABCD')).has('G'), 'Concept did not propagate to the site marker');
+        assert(doc.querySelectorAll('#tableWrap tbody tr').length === 2, 'Concept filtering did not include exactly the G sector and its site marker');
+        let dataset = null;
+        await mode.open();
+        try {
+          await mode.importFile(new host.File([source], 'concept.kml'));
+          dataset = mode.metadata.id;
+          const select = doc.getElementById('largeTechnology');
+          const mask = 1 << ('G'.charCodeAt(0) - 65);
+          const option = [...select.options].find(entry => entry.value === String(mask));
+          assert(option?.textContent === 'G · Concept', 'Large-file G option is not Concept');
+          select.value = String(mask);
+          select.dispatchEvent(new host.Event('change', { bubbles: true }));
+          for (let attempt = 0; attempt < 150 && doc.querySelectorAll('#largeTable tbody tr').length !== 2; attempt++) await pause();
+          assert(doc.querySelectorAll('#largeTable tbody tr').length === 2, 'Large-file Concept selection did not filter the table');
+          const result = await mode.call('page', { offset: 0, technology: mask });
+          assert(result.count === 2 && result.rows.map(row => row.properties.name).sort().join() === 'ABCD,ABCDGM1', 'Large-file Concept filter included other technologies or lost its site marker');
+        } finally {
+          if (dataset) await mode.call('remove', { dataset });
+          doc.getElementById('largeFileDlg').close();
+        }
       }));
       await test('Technology digits filter sectors and their site markers without changing KML features', () => withEditor(async (host, doc) => {
         const app = host.__geoEditor;

@@ -7,6 +7,8 @@
 <body>
   <h1>Shapefile export tests</h1>
   <pre id="results"></pre>
+  <script src="../js/name-sort.js"></script>
+  <script src="../js/table-core.js"></script>
   <script src="../js/qgis-style.js"></script>
   <script src="../js/shapefile-writer.js"></script>
   <script>
@@ -258,7 +260,7 @@
       assert(QgisStyle.read(original).entries[0].category.getAttribute('value') === 'NSW', 'Rejected import mutated source');
     });
     test('Legend names sort ascending/descending naturally, with empty values last and unchanged shapefile records', () => {
-      const features = ['Zulu', 'Area 10', 'alpha', 'Area 2', null].map((name) => point({ SA2_NAME21: name }));
+      const features = ['Zulu', 'Area 10', 'alpha', 'Area 2', 'A-land', 'Aland', '-Area', null].map((name) => point({ SA2_NAME21: name }));
       const write = (direction) => ShapefileWriter.writeShapefiles('names', features, ['SA2_NAME21'], {}, {
         categoryField: 'SA2_NAME21', legendSort: direction ? { field: 'SA2_NAME21', direction } : null,
       });
@@ -266,12 +268,21 @@
       const ascending = write('asc');
       const descending = write('desc');
       const values = (out) => QgisStyle.read(xml(out, 'names.qml')).entries.map((entry) => entry.category.getAttribute('value')).join();
-      assert(values(original) === 'Zulu,Area 10,alpha,Area 2,NULL', 'Default legend order changed');
-      assert(values(ascending) === 'alpha,Area 2,Area 10,Zulu,NULL', 'Ascending text order incorrect');
-      assert(values(descending) === 'Zulu,Area 10,Area 2,alpha,NULL', 'Descending text order incorrect');
+      assert(values(original) === 'Zulu,Area 10,alpha,Area 2,A-land,Aland,-Area,NULL', 'Default legend order changed');
+      assert(values(ascending) === 'Aland,alpha,Area 2,Area 10,A-land,Zulu,-Area,NULL', 'Ascending text order incorrect');
+      assert(values(descending) === '-Area,Zulu,A-land,Area 10,Area 2,alpha,Aland,NULL', 'Descending text order incorrect');
       original.files.filter((file) => !file.name.endsWith('.qml')).forEach((file) => {
         const sorted = ascending.files.find((item) => item.name === file.name).data;
         assert(file.data.length === sorted.length && file.data.every((byte, i) => byte === sorted[i]), 'Legend sorting changed shapefile data');
+      });
+      test('Attribute table sorts letters before symbols at the same position without losing natural numeric order or stable ties', () => {
+        const names = ['A-land', 'aland', 'Area10', 'Area2', 'Aland', '#Area', '', 'A'];
+        const rows = names.map((name, index) => ({ index, properties: { name } }));
+        const order = (direction) => TableCore.query({
+          rows, fields: ['name'], types: { name: 'string' }, filter: '', sort: { field: 'name', direction }, folders: [],
+        }).map(index => names[index]).join('|');
+        assert(order('asc') === 'A|aland|Aland|Area2|Area10|A-land|#Area|', 'Wrong ascending table order');
+        assert(order('desc') === '#Area|A-land|Area10|Area2|aland|Aland|A|', 'Wrong descending table order');
       });
     });
     test('Legend numeric and boolean sort columns can be excluded from exported attributes', () => {

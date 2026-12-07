@@ -16,7 +16,9 @@ flowchart LR
 
     subgraph Browser["Browser tab"]
         UI["index.html and style.css<br/>responsive toolbar, collapsible sidebar,<br/>map, table, help and About dialogs"]
-        App["app.js<br/>layers, import, table, undo,<br/>filtering, bulk delete, export"]
+        App["app.js<br/>layers, import, table, undo and redo,<br/>bulk paste, delete, polygon styling, export"]
+        TableCore["table-core.js<br/>filter and sort attribute rows"]
+        NameSort["name-sort.js<br/>shared natural text order"]
         Writer["shapefile-writer.js<br/>SHP, SHX, DBF, PRJ, CPG, category QML"]
         Style["qgis-style.js<br/>read, validate, merge, edit QML"]
         Tasks["background-tasks.js<br/>start, cancel, terminate or fall back"]
@@ -37,13 +39,17 @@ flowchart LR
     App <--> State
     App --> Writer
     App --> Style
+    App --> TableCore
     App --> Tasks
     Tasks <--> Processing
     Processing --> AnalysisSession
     App <--> Spatial
     App <--> ImportWorker
     Processing --> Writer
+    Processing --> TableCore
+    TableCore --> NameSort
     Writer --> Style
+    Writer --> NameSort
     App --> Libs
     Libs -.-> Tiles
     UI -.-> Fonts
@@ -109,10 +115,11 @@ flowchart TD
 
     subgraph Table["Attribute table"]
         Cell["Edit a cell"]
+        Paste["Paste an Excel range<br/>from the top-left destination cell"]
         Cols["Add, rename, retype,<br/>delete columns"]
         Rows["Filter, sort, page, resize columns,<br/>zoom to or select a row"]
         Delete["Delete a feature"]
-        Undo["Undo recent cell<br/>and field changes"]
+        Undo["Undo or redo recent cell,<br/>paste, field and polygon colour changes"]
     end
 
     Hold --> Draw
@@ -123,8 +130,13 @@ flowchart TD
     Cell --> V{"Valid for the<br/>column type?"}
     V -->|"yes"| Layer
     V -->|"no"| E["Show error and restore the old value"]
+    Paste --> CheckPaste{"Does the block fit the sorted,<br/>filtered table, and do values match types?"}
+    CheckPaste -->|"no"| PasteError["Show error<br/>leave all cells unchanged"]
+    CheckPaste -->|"yes"| WritePaste["Overwrite existing cells across pages<br/>blank cells clear values"]
+    WritePaste --> Layer
+    WritePaste --> History
     Cols --> Layer
-    V -->|"yes"| History["Record table undo action"]
+    V -->|"yes"| History["Record one undo action per edit"]
     Cols --> History
     History --> Undo
     Undo --> Layer
@@ -158,6 +170,23 @@ flowchart TD
 
 ## 5. Shapefile export
 
+To set colours on the map before exporting:
+
+```mermaid
+flowchart TD
+    Palette(["Layer palette button"]) --> Column["Choose a column and tick unique values<br/>or search and select shown"]
+    Column --> Parts["Enable outline colour, fill colour, or both"]
+    Parts --> Mode{"Colour mode?"}
+    Mode -->|"per value"| Separate["Set each value's colours manually<br/>or assign distinct colours and adjust"]
+    Mode -->|"shared"| Shared["Set the same colours for all selected values"]
+    Separate --> Apply["Apply to matching polygons across the whole layer<br/>keep opacity and outline width"]
+    Shared --> Apply
+    Apply --> History["Record the batch as one undoable edit"]
+    History --> Export["Choose the same category column<br/>in shapefile export to carry colours into QML"]
+```
+
+Shapefile export then prepares the category symbols:
+
 ```mermaid
 flowchart TD
     A(["Choose Shapefile in Download,<br/>or use a layer/feature download icon<br/>with Shapefile as the current format"]) --> B["For each exported layer with features,<br/>open the options dialog"]
@@ -167,7 +196,8 @@ flowchart TD
     D -->|"no"| E["One symbol per geometry type<br/>optional single style"]
     D -->|"yes"| F["Category column is always exported<br/>one category per unique value"]
 
-    F --> G{"Legend order?"}
+    F --> Colours["Seed polygon symbols from consistent<br/>bulk-applied map colours per category"]
+    Colours --> G{"Legend order?"}
     G -->|"original"| H["Keep first seen order"]
     G -->|"ascending or descending"| I["Sort categories by the chosen column<br/>smallest non-empty value per category<br/>empty values last"]
 
@@ -265,7 +295,7 @@ flowchart TD
     Render --> Note["Filtering does not delete features<br/>bulk deletion still uses the whole layer"]
 ```
 
-Workers return the same folder filtering, stable natural/numeric sorting and empty-value ordering as the local path. Missing worker support or a startup failure falls back to local query processing. Table DOM rendering remains on the main thread.
+Workers return the same folder filtering and order as the local path. The attribute table and QGIS legend share case-insensitive natural text sorting: A to Z puts letters and digits before punctuation and symbols at the same position (`Aland` before `A-land`, `Area2` before `Area10`). Empty values stay last, and ties retain their original order in either direction. Missing worker support or a startup failure falls back to local query processing. Table DOM rendering remains on the main thread.
 
 ## Background Processing Lifecycle
 

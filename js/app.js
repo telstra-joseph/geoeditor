@@ -539,286 +539,306 @@
   /* ---------- map ---------- */
   const vectorRenderer = new L.GpuCanvas({ padding: 0.2 });
   const map = L.map('map', { zoomSnap: 0.5 }).setView([-25, 134], 4);
-  const addressControl = L.control({ position: 'bottomright' });
-  const addressContainer = L.DomUtil.create('div', 'leaflet-control-address');
-  const addressToggle = document.createElement('button');
-  addressToggle.type = 'button';
-  addressToggle.className = 'address-toggle';
-  addressToggle.title = 'Search address';
-  addressToggle.setAttribute('aria-label', 'Open address search');
-  addressToggle.setAttribute('aria-expanded', 'false');
-  addressToggle.setAttribute('aria-controls', 'map-address-search');
-  addressToggle.appendChild(actionIcon('Search'));
-  const addressForm = document.createElement('form');
-  addressForm.className = 'address-form';
-  addressForm.id = 'map-address-search';
-  addressForm.setAttribute('role', 'search');
-  const addressInput = document.createElement('input');
-  addressInput.type = 'search';
-  addressInput.placeholder = 'Search address';
-  addressInput.setAttribute('aria-label', 'Search address');
-  addressInput.autocomplete = 'off';
-  addressInput.maxLength = 300;
-  const addressSubmit = document.createElement('button');
-  addressSubmit.type = 'submit';
-  addressSubmit.title = 'Search address';
-  addressSubmit.setAttribute('aria-label', 'Find address');
-  addressSubmit.appendChild(actionIcon('Search'));
-  const addressClear = document.createElement('button');
-  addressClear.type = 'reset';
-  addressClear.title = 'Clear address search';
-  addressClear.setAttribute('aria-label', 'Clear address search');
-  addressClear.appendChild(actionIcon('X'));
-  const addressResults = document.createElement('div');
-  addressResults.className = 'address-results';
-  addressResults.hidden = true;
-  const addressStatus = document.createElement('div');
-  addressStatus.className = 'address-status';
-  addressStatus.setAttribute('role', 'status');
-  addressResults.appendChild(addressStatus);
-  addressForm.append(addressInput, addressSubmit, addressClear, addressResults);
-  addressContainer.append(addressToggle, addressForm);
-  addressControl.onAdd = () => addressContainer;
-  addressControl.addTo(map);
-  L.DomEvent.disableClickPropagation(addressContainer);
-  L.DomEvent.disableScrollPropagation(addressContainer);
-  const addressMobile = window.matchMedia('(max-width: 760px)');
-  const updateAddressSearchAccessibility = () => {
-    addressForm.inert = addressMobile.matches && !addressContainer.classList.contains('address-open');
-    addressClear.title = addressMobile.matches ? 'Close address search' : 'Clear address search';
-    addressClear.setAttribute('aria-label', addressClear.title);
-  };
-  addressMobile.addEventListener('change', updateAddressSearchAccessibility);
-  updateAddressSearchAccessibility();
-  function setAddressSearchOpen(open, restoreFocus = false) {
-    addressContainer.classList.toggle('address-open', open);
-    addressToggle.inert = open;
+  function createAddressControl(map, {
+    enabled = () => !!state.layers.length,
+    fitBounds = fitVisibleBounds,
+    renderer,
+    getCenter = () => {
+      const mapRect = map.getContainer().getBoundingClientRect();
+      const visible = uncoveredMapRect();
+      return map.containerPointToLatLng([(visible.left + visible.right) / 2 - mapRect.left, (visible.top + visible.bottom) / 2 - mapRect.top]).wrap();
+    },
+  } = {}) {
+    const addressControl = L.control({ position: 'bottomright' });
+    const addressContainer = L.DomUtil.create('div', 'leaflet-control-address');
+    const addressToggle = document.createElement('button');
+    addressToggle.type = 'button';
+    addressToggle.className = 'address-toggle';
+    addressToggle.title = 'Search address';
+    addressToggle.setAttribute('aria-label', 'Open address search');
+    addressToggle.setAttribute('aria-expanded', 'false');
+    addressToggle.setAttribute('aria-controls', `${map.getContainer().id}-address-search`);
+    addressToggle.appendChild(actionIcon('Search'));
+    const addressForm = document.createElement('form');
+    addressForm.className = 'address-form';
+    addressForm.id = `${map.getContainer().id}-address-search`;
+    addressForm.setAttribute('role', 'search');
+    const addressInput = document.createElement('input');
+    addressInput.type = 'search';
+    addressInput.placeholder = 'Search address';
+    addressInput.setAttribute('aria-label', 'Search address');
+    addressInput.autocomplete = 'off';
+    addressInput.maxLength = 300;
+    const addressSubmit = document.createElement('button');
+    addressSubmit.type = 'submit';
+    addressSubmit.title = 'Search address';
+    addressSubmit.setAttribute('aria-label', 'Find address');
+    addressSubmit.appendChild(actionIcon('Search'));
+    const addressClear = document.createElement('button');
+    addressClear.type = 'reset';
+    addressClear.title = 'Clear address search';
+    addressClear.setAttribute('aria-label', 'Clear address search');
+    addressClear.appendChild(actionIcon('X'));
+    const addressResults = document.createElement('div');
+    addressResults.className = 'address-results';
+    addressResults.hidden = true;
+    const addressStatus = document.createElement('div');
+    addressStatus.className = 'address-status';
+    addressStatus.setAttribute('role', 'status');
+    addressResults.appendChild(addressStatus);
+    addressForm.append(addressInput, addressSubmit, addressClear, addressResults);
+    addressContainer.append(addressToggle, addressForm);
+    addressControl.onAdd = () => addressContainer;
+    addressControl.addTo(map);
+    L.DomEvent.disableClickPropagation(addressContainer);
+    L.DomEvent.disableScrollPropagation(addressContainer);
+    const addressMobile = window.matchMedia('(max-width: 760px)');
+    const updateAddressSearchAccessibility = () => {
+      addressForm.inert = addressMobile.matches && !addressContainer.classList.contains('address-open');
+      addressClear.title = addressMobile.matches ? 'Close address search' : 'Clear address search';
+      addressClear.setAttribute('aria-label', addressClear.title);
+    };
+    addressMobile.addEventListener('change', updateAddressSearchAccessibility);
     updateAddressSearchAccessibility();
-    addressToggle.setAttribute('aria-expanded', String(open));
-    addressToggle.setAttribute('aria-label', open ? 'Close address search' : 'Open address search');
-    addressToggle.title = open ? 'Close address search' : 'Search address';
-    if (open) addressInput.focus();
-    else {
+    function setAddressSearchOpen(open, restoreFocus = false) {
+      addressContainer.classList.toggle('address-open', open);
+      addressToggle.inert = open;
+      updateAddressSearchAccessibility();
+      addressToggle.setAttribute('aria-expanded', String(open));
+      addressToggle.setAttribute('aria-label', open ? 'Close address search' : 'Open address search');
+      addressToggle.title = open ? 'Close address search' : 'Search address';
+      if (open) addressInput.focus();
+      else {
+        cancelAddressLookup();
+        addressResults.hidden = true;
+        if (restoreFocus) addressToggle.focus();
+      }
+    }
+    addressToggle.addEventListener('click', () => setAddressSearchOpen(!addressContainer.classList.contains('address-open'), true));
+    addressClear.addEventListener('click', event => {
+      if (addressMobile.matches) {
+        event.preventDefault();
+        setAddressSearchOpen(false, true);
+      }
+    });
+    const dismissAddressSearch = event => {
+      if (!addressContainer.contains(event.target)) setAddressSearchOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissAddressSearch);
+    addressForm.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelAddressLookup();
+        addressResults.hidden = true;
+        if (addressMobile.matches) setAddressSearchOpen(false, true);
+        else addressInput.focus();
+      }
+      if (event.key === 'ArrowDown' && event.target === addressInput && !addressResults.hidden) {
+        event.preventDefault();
+        addressResults.querySelector('button')?.focus();
+      }
+    });
+    let addressRequest = null;
+    let addressMarker = null;
+    let addressSuggestionTimer = null;
+    function cancelAddressLookup() {
+      clearTimeout(addressSuggestionTimer);
+      addressSuggestionTimer = null;
+      addressRequest?.abort();
+      addressRequest = null;
+      addressSubmit.disabled = false;
+      addressForm.removeAttribute('aria-busy');
+    }
+    function resetAddressSearch() {
       cancelAddressLookup();
+      addressInput.value = '';
+      addressResults.replaceChildren(addressStatus);
       addressResults.hidden = true;
-      if (restoreFocus) addressToggle.focus();
+      setAddressSearchOpen(false);
+      if (addressMarker) map.removeLayer(addressMarker);
+      addressMarker = null;
     }
-  }
-  addressToggle.addEventListener('click', () => setAddressSearchOpen(!addressContainer.classList.contains('address-open'), true));
-  addressClear.addEventListener('click', event => {
-    if (addressMobile.matches) {
+    addressForm.addEventListener('reset', resetAddressSearch);
+    function queueAddressSuggestions(event) {
+      cancelAddressLookup();
+      addressResults.replaceChildren(addressStatus);
+      addressResults.hidden = true;
+      if (event.isComposing || addressInput.value.trim().length < 3 || !enabled()) return;
+      addressSuggestionTimer = setTimeout(() => searchAddresses({ suggestions: true }), 200);
+    }
+    addressInput.addEventListener('input', queueAddressSuggestions);
+    addressInput.addEventListener('compositionend', queueAddressSuggestions);
+    addressForm.addEventListener('submit', event => {
       event.preventDefault();
-      setAddressSearchOpen(false, true);
-    }
-  });
-  document.addEventListener('pointerdown', event => {
-    if (!addressContainer.contains(event.target)) setAddressSearchOpen(false);
-  });
-  addressForm.addEventListener('keydown', event => {
-    event.stopPropagation();
-    if (event.key === 'Escape') {
+      searchAddresses();
+    });
+    function showAddress(candidate) {
+      const location = L.latLng(candidate.location.y, candidate.location.x);
+      const extent = candidate.extent;
+      const bounds = extent && [extent.xmin, extent.ymin, extent.xmax, extent.ymax].every(Number.isFinite)
+        ? L.latLngBounds([extent.ymin, extent.xmin], [extent.ymax, extent.xmax]) : L.latLngBounds([location]);
+      fitBounds(bounds, 17);
+      if (addressMarker) map.removeLayer(addressMarker);
+      addressMarker = L.circleMarker(location, { radius: 7, color: '#0066ff', weight: 3, fillColor: '#ffffff', fillOpacity: 1, renderer }).addTo(map);
+      const label = document.createElement('span');
+      label.textContent = candidate.address;
+      addressMarker.bindTooltip(label);
+      addressInput.value = candidate.address;
       cancelAddressLookup();
       addressResults.hidden = true;
       if (addressMobile.matches) setAddressSearchOpen(false, true);
       else addressInput.focus();
     }
-    if (event.key === 'ArrowDown' && event.target === addressInput && !addressResults.hidden) {
-      event.preventDefault();
-      addressResults.querySelector('button')?.focus();
-    }
-  });
-  let addressRequest = null;
-  let addressMarker = null;
-  let addressSuggestionTimer = null;
-  function cancelAddressLookup() {
-    clearTimeout(addressSuggestionTimer);
-    addressSuggestionTimer = null;
-    addressRequest?.abort();
-    addressRequest = null;
-    addressSubmit.disabled = false;
-    addressForm.removeAttribute('aria-busy');
-  }
-  function resetAddressSearch() {
-    cancelAddressLookup();
-    addressInput.value = '';
-    addressResults.replaceChildren(addressStatus);
-    addressResults.hidden = true;
-    setAddressSearchOpen(false);
-    if (addressMarker) map.removeLayer(addressMarker);
-    addressMarker = null;
-  }
-  addressForm.addEventListener('reset', resetAddressSearch);
-  function queueAddressSuggestions(event) {
-    cancelAddressLookup();
-    addressResults.replaceChildren(addressStatus);
-    addressResults.hidden = true;
-    if (event.isComposing || addressInput.value.trim().length < 3 || !state.layers.length) return;
-    addressSuggestionTimer = setTimeout(() => searchAddresses({ suggestions: true }), 200);
-  }
-  addressInput.addEventListener('input', queueAddressSuggestions);
-  addressInput.addEventListener('compositionend', queueAddressSuggestions);
-  addressForm.addEventListener('submit', event => {
-    event.preventDefault();
-    searchAddresses();
-  });
-  function showAddress(candidate) {
-    const location = L.latLng(candidate.location.y, candidate.location.x);
-    const extent = candidate.extent;
-    const bounds = extent && [extent.xmin, extent.ymin, extent.xmax, extent.ymax].every(Number.isFinite)
-      ? L.latLngBounds([extent.ymin, extent.xmin], [extent.ymax, extent.xmax]) : L.latLngBounds([location]);
-    fitVisibleBounds(bounds, 17);
-    if (addressMarker) map.removeLayer(addressMarker);
-    addressMarker = L.circleMarker(location, { radius: 7, color: '#0066ff', weight: 3, fillColor: '#ffffff', fillOpacity: 1 }).addTo(map);
-    const label = document.createElement('span');
-    label.textContent = candidate.address;
-    addressMarker.bindTooltip(label);
-    addressInput.value = candidate.address;
-    cancelAddressLookup();
-    addressResults.hidden = true;
-    if (addressMobile.matches) setAddressSearchOpen(false, true);
-    else addressInput.focus();
-  }
-  async function searchAddresses({ suggestions = false, magicKey = '', selectFirst = false } = {}) {
-    cancelAddressLookup();
-    const query = addressInput.value.trim();
-    if (!query || !state.layers.length) return;
-    const request = new AbortController();
-    addressRequest = request;
-    addressResults.replaceChildren(addressStatus);
-    addressStatus.textContent = 'Searching...';
-    addressResults.hidden = false;
-    addressSubmit.disabled = !suggestions;
-    addressForm.setAttribute('aria-busy', 'true');
-    try {
-      const mapRect = map.getContainer().getBoundingClientRect();
-      const visible = uncoveredMapRect();
-      const center = map.containerPointToLatLng([
-        (visible.left + visible.right) / 2 - mapRect.left,
-        (visible.top + visible.bottom) / 2 - mapRect.top,
-      ]).wrap();
-      const url = new URL(`https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/${suggestions ? 'suggest' : 'findAddressCandidates'}`);
-      url.search = new URLSearchParams({
-        f: 'json',
-        ...(suggestions ? { text: query, maxSuggestions: '2' } : { SingleLine: query, outSR: '4326', maxLocations: '2' }),
-        location: JSON.stringify({ x: center.lng, y: center.lat, spatialReference: { wkid: 4326 } }),
-      });
-      if (suggestions && center.lat >= -44 && center.lat <= -10 && center.lng >= 112 && center.lng <= 154) url.searchParams.set('countryCode', 'AUS');
-      if (magicKey) url.searchParams.set('magicKey', magicKey);
-      const response = await fetch(url, { signal: request.signal });
-      if (!response.ok) throw new Error('Address lookup failed');
-      const data = await response.json();
-      const matches = suggestions ? data.suggestions : data.candidates;
-      if (data.error || !Array.isArray(matches)) throw new Error('Address lookup failed');
-      if (request.signal.aborted || addressRequest !== request || !state.layers.length) return;
-      const candidates = matches.filter(candidate => suggestions
-        ? typeof candidate.text === 'string' && typeof candidate.magicKey === 'string' && !candidate.isCollection
-        : Number.isFinite(candidate.location?.x) && Number.isFinite(candidate.location?.y)).slice(0, 2);
-      if (selectFirst && candidates.length) {
-        showAddress(candidates[0]);
-        return;
-      }
-      addressStatus.textContent = candidates.length ? 'Addresses by Esri' : 'No addresses found';
-      candidates.forEach(candidate => {
-        const result = document.createElement('button');
-        result.type = 'button';
-        result.textContent = suggestions ? candidate.text : candidate.address;
-        result.addEventListener('click', () => {
-          if (suggestions) {
-            addressInput.value = candidate.text;
-            searchAddresses({ magicKey: candidate.magicKey, selectFirst: true });
-          } else showAddress(candidate);
+    async function searchAddresses({ suggestions = false, magicKey = '', selectFirst = false } = {}) {
+      cancelAddressLookup();
+      const query = addressInput.value.trim();
+      if (!query || !enabled()) return;
+      const request = new AbortController();
+      addressRequest = request;
+      addressResults.replaceChildren(addressStatus);
+      addressStatus.textContent = 'Searching...';
+      addressResults.hidden = false;
+      addressSubmit.disabled = !suggestions;
+      addressForm.setAttribute('aria-busy', 'true');
+      try {
+        const center = getCenter();
+        const url = new URL(`https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/${suggestions ? 'suggest' : 'findAddressCandidates'}`);
+        url.search = new URLSearchParams({
+          f: 'json',
+          ...(suggestions ? { text: query, maxSuggestions: '2' } : { SingleLine: query, outSR: '4326', maxLocations: '2' }),
+          location: JSON.stringify({ x: center.lng, y: center.lat, spatialReference: { wkid: 4326 } }),
         });
-        addressResults.appendChild(result);
-      });
-    } catch (error) {
-      if (!request.signal.aborted && addressRequest === request) addressStatus.textContent = 'Address search unavailable. Check your connection and try again.';
-    } finally {
-      if (addressRequest === request) {
-        addressSubmit.disabled = false;
-        addressForm.removeAttribute('aria-busy');
+        if (suggestions && center.lat >= -44 && center.lat <= -10 && center.lng >= 112 && center.lng <= 154) url.searchParams.set('countryCode', 'AUS');
+        if (magicKey) url.searchParams.set('magicKey', magicKey);
+        const response = await fetch(url, { signal: request.signal });
+        if (!response.ok) throw new Error('Address lookup failed');
+        const data = await response.json();
+        const matches = suggestions ? data.suggestions : data.candidates;
+        if (data.error || !Array.isArray(matches)) throw new Error('Address lookup failed');
+        if (request.signal.aborted || addressRequest !== request || !enabled()) return;
+        const candidates = matches.filter(candidate => suggestions
+          ? typeof candidate.text === 'string' && typeof candidate.magicKey === 'string' && !candidate.isCollection
+          : Number.isFinite(candidate.location?.x) && Number.isFinite(candidate.location?.y)).slice(0, 2);
+        if (selectFirst && candidates.length) {
+          showAddress(candidates[0]);
+          return;
+        }
+        addressStatus.textContent = candidates.length ? 'Addresses by Esri' : 'No addresses found';
+        candidates.forEach(candidate => {
+          const result = document.createElement('button');
+          result.type = 'button';
+          result.textContent = suggestions ? candidate.text : candidate.address;
+          result.addEventListener('click', () => {
+            if (suggestions) {
+              addressInput.value = candidate.text;
+              searchAddresses({ magicKey: candidate.magicKey, selectFirst: true });
+            } else showAddress(candidate);
+          });
+          addressResults.appendChild(result);
+        });
+      } catch (error) {
+        if (!request.signal.aborted && addressRequest === request) addressStatus.textContent = 'Address search unavailable. Check your connection and try again.';
+      } finally {
+        if (addressRequest === request) {
+          addressSubmit.disabled = false;
+          addressForm.removeAttribute('aria-busy');
+        }
       }
     }
+    map.once('unload', () => {
+      cancelAddressLookup();
+      document.removeEventListener('pointerdown', dismissAddressSearch);
+      addressMobile.removeEventListener('change', updateAddressSearchAccessibility);
+    });
+    return { reset: resetAddressSearch };
   }
-  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
-  }).addTo(map);
-  const imageryUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-  const imagery = L.tileLayer(imageryUrl, {
-    maxZoom: 19, attribution: 'Tiles &copy; Esri',
-  });
-  const hybridReferencePane = map.createPane('hybridReference');
-  hybridReferencePane.style.zIndex = '250';
-  hybridReferencePane.style.pointerEvents = 'none';
-  const HybridReference = L.esri.Vector.VectorTileLayer.extend({
-    onAdd(map) {
-      this._map = map;
-      if (this._ready) this._asyncAdd();
-      else this.once('ready', this._asyncAdd, this);
-    },
-    onRemove(map) {
-      this.off('ready', this._asyncAdd, this);
-      if (this._maplibreGL && map.hasLayer(this._maplibreGL)) L.esri.Vector.VectorTileLayer.prototype.onRemove.call(this, map);
-    },
-  });
-  const hybrid = L.layerGroup([
-    L.tileLayer(imageryUrl, { maxZoom: 19, attribution: 'Tiles &copy; Esri' }),
-    new HybridReference('0769f07cc0c3453faec703e77dbb3459', {
-      pane: 'hybridReference', attribution: 'Map data &copy; OpenStreetMap contributors, Microsoft, Esri',
-    }),
-  ]);
-  const blank = L.layerGroup();
-  const basemaps = { Standard: osm, Satellite: imagery, Hybrid: hybrid, Blank: blank };
-  const basemapControl = L.control.layers(basemaps, null, { position: 'topright' }).addTo(map);
-  const addBasemapItem = basemapControl._addItem;
-  basemapControl._addItem = function(entry) {
-    const label = addBasemapItem.call(this, entry);
-    const preview = document.createElement('span');
-    preview.className = 'basemap-preview';
-    preview.setAttribute('aria-hidden', 'true');
-    const url = entry.layer.options.basemapPreview;
-    if (url) {
-      const image = document.createElement('img');
-      image.src = url;
-      image.alt = '';
-      image.loading = 'lazy';
-      preview.appendChild(image);
-    } else preview.classList.add('basemap-preview-blank');
-    label.querySelector('span > span').prepend(preview);
-    return label;
-  };
-  osm.options.basemapPreview = 'lib/images/basemap-standard.png';
-  imagery.options.basemapPreview = 'lib/images/basemap-satellite.jpg';
-  hybrid.options.basemapPreview = 'lib/images/basemap-hybrid.png';
-  basemapControl._update();
-  const basemapToggle = basemapControl.getContainer().querySelector('.leaflet-control-layers-toggle');
-  basemapToggle.replaceChildren(actionIcon('Layers'));
-  basemapToggle.title = 'Choose basemap';
-  basemapToggle.setAttribute('aria-label', 'Choose basemap');
-  const basemapContainer = basemapControl.getContainer();
-  const updateBasemapExpanded = () => basemapToggle.setAttribute('aria-expanded', String(basemapContainer.classList.contains('leaflet-control-layers-expanded')));
-  L.DomEvent.off(basemapContainer, 'mouseenter', basemapControl._expandSafely, basemapControl);
-  L.DomEvent.off(basemapContainer, 'mouseleave', basemapControl.collapse, basemapControl);
-  L.DomEvent.off(basemapToggle, 'click keydown');
-  const toggleBasemap = event => {
-    L.DomEvent.stop(event);
-    if (!state.layers.length) return;
-    if (basemapContainer.classList.contains('leaflet-control-layers-expanded')) basemapControl.collapse();
-    else basemapControl.expand();
+  const { reset: resetAddressSearch } = createAddressControl(map);
+  function createBasemapControl(map, { enabled = () => !!state.layers.length, initial = 'Standard' } = {}) {
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+    });
+    const imageryUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+    const imagery = L.tileLayer(imageryUrl, { maxZoom: 19, attribution: 'Tiles &copy; Esri' });
+    const hybridReferencePane = map.createPane('hybridReference');
+    hybridReferencePane.style.zIndex = '250';
+    hybridReferencePane.style.pointerEvents = 'none';
+    const HybridReference = L.esri.Vector.VectorTileLayer.extend({
+      onAdd(map) {
+        this._map = map;
+        if (this._ready) this._asyncAdd();
+        else this.once('ready', this._asyncAdd, this);
+      },
+      onRemove(map) {
+        this.off('ready', this._asyncAdd, this);
+        if (this._maplibreGL && map.hasLayer(this._maplibreGL)) L.esri.Vector.VectorTileLayer.prototype.onRemove.call(this, map);
+      },
+    });
+    const hybrid = L.layerGroup([
+      L.tileLayer(imageryUrl, { maxZoom: 19, attribution: 'Tiles &copy; Esri' }),
+      new HybridReference('0769f07cc0c3453faec703e77dbb3459', {
+        pane: 'hybridReference', attribution: 'Map data &copy; OpenStreetMap contributors, Microsoft, Esri',
+      }),
+    ]);
+    const basemaps = { Standard: osm, Satellite: imagery, Hybrid: hybrid, Blank: L.layerGroup() };
+    (basemaps[initial] || osm).addTo(map);
+    const basemapControl = L.control.layers(basemaps, null, { position: 'topright' }).addTo(map);
+    const addBasemapItem = basemapControl._addItem;
+    basemapControl._addItem = function(entry) {
+      const label = addBasemapItem.call(this, entry);
+      const preview = document.createElement('span');
+      preview.className = 'basemap-preview';
+      preview.setAttribute('aria-hidden', 'true');
+      const url = entry.layer.options.basemapPreview;
+      if (url) {
+        const image = document.createElement('img');
+        image.src = url;
+        image.alt = '';
+        image.loading = 'lazy';
+        preview.appendChild(image);
+      } else preview.classList.add('basemap-preview-blank');
+      label.querySelector('span > span').prepend(preview);
+      return label;
+    };
+    osm.options.basemapPreview = 'lib/images/basemap-standard.png';
+    imagery.options.basemapPreview = 'lib/images/basemap-satellite.jpg';
+    hybrid.options.basemapPreview = 'lib/images/basemap-hybrid.png';
+    basemapControl._update();
+    const basemapToggle = basemapControl.getContainer().querySelector('.leaflet-control-layers-toggle');
+    basemapToggle.replaceChildren(actionIcon('Layers'));
+    basemapToggle.title = 'Choose basemap';
+    basemapToggle.setAttribute('aria-label', 'Choose basemap');
+    const basemapContainer = basemapControl.getContainer();
+    const updateBasemapExpanded = () => basemapToggle.setAttribute('aria-expanded', String(basemapContainer.classList.contains('leaflet-control-layers-expanded')));
+    L.DomEvent.off(basemapContainer, 'mouseenter', basemapControl._expandSafely, basemapControl);
+    L.DomEvent.off(basemapContainer, 'mouseleave', basemapControl.collapse, basemapControl);
+    L.DomEvent.off(basemapToggle, 'click keydown');
+    const toggleBasemap = event => {
+      L.DomEvent.stop(event);
+      if (!enabled()) return;
+      if (basemapContainer.classList.contains('leaflet-control-layers-expanded')) basemapControl.collapse();
+      else basemapControl.expand();
+      updateBasemapExpanded();
+    };
+    basemapToggle.addEventListener('click', toggleBasemap);
+    basemapToggle.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') toggleBasemap(event);
+    });
+    basemapContainer.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !basemapContainer.classList.contains('leaflet-control-layers-expanded')) return;
+      L.DomEvent.stop(event);
+      basemapControl.collapse();
+      updateBasemapExpanded();
+      basemapToggle.focus();
+    });
+    const observer = new MutationObserver(updateBasemapExpanded);
+    observer.observe(basemapContainer, { attributes: true, attributeFilter: ['class'] });
+    map.once('unload', () => observer.disconnect());
     updateBasemapExpanded();
-  };
-  basemapToggle.addEventListener('click', toggleBasemap);
-  basemapToggle.addEventListener('keydown', event => {
-    if (event.key === 'Enter' || event.key === ' ') toggleBasemap(event);
-  });
-  basemapContainer.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    L.DomEvent.stop(event);
-    basemapControl.collapse();
-    updateBasemapExpanded();
-    basemapToggle.focus();
-  });
-  new MutationObserver(updateBasemapExpanded).observe(basemapContainer, { attributes: true, attributeFilter: ['class'] });
-  updateBasemapExpanded();
+    return { basemaps, basemapControl, basemapContainer, basemapToggle, osm };
+  }
+  const { basemaps, basemapControl, basemapContainer, basemapToggle, osm } = createBasemapControl(map);
+  window.MapControls = { address: createAddressControl, basemaps: createBasemapControl, icon: actionIcon };
   const mapContainer = map.getContainer();
   const fullscreenButton = document.createElement('button');
   fullscreenButton.type = 'button';
@@ -1243,9 +1263,9 @@
       (/^[a-z0-9]$/i.test(String(leaf.feature.properties.name ?? '').trim()) || Number(leaf.feature.style?.['icon-scale']) === 0));
   }
 
-  function pointRadius(leaf) {
+  function pointRadius(leaf, zoom = map.getZoom()) {
     const name = String(leaf.feature?.properties?.name ?? '').trim();
-    const radius = !leaf.feature?.kml || [...name].length !== 4 ? 3 : Math.max(1, Math.min(2, (map.getZoom() + 4) / 10));
+    const radius = !leaf.feature?.kml || [...name].length !== 4 ? 3 : Math.max(1, Math.min(2, (zoom + 4) / 10));
     const scale = Number(leaf.feature?.style?.['icon-scale'] ?? 1);
     return radius * (Number.isFinite(scale) && scale >= 0 ? scale : 1);
   }
@@ -1255,11 +1275,10 @@
       /^[a-z0-9]$/i.test(String(leaf.feature.properties.name ?? '').trim()));
   }
 
-  function polygonLabelSize(leaf, nearby) {
+  function polygonLabelSize(leaf, nearby, view = map, distanceAcrossScale = mapScaleDistance()) {
     const scale = Number(leaf.feature.style?.['label-scale'] ?? 1);
-    const distanceAcrossScale = mapScaleDistance();
     if (distanceAcrossScale >= 2000) return 0;
-    const point = isPointLeaf(leaf) ? map.latLngToContainerPoint(leaf.getLatLng()) : null;
+    const point = isPointLeaf(leaf) ? view.latLngToContainerPoint(leaf.getLatLng()) : null;
     if (point && Number(leaf.feature.style?.['icon-scale']) === 0) {
       const zoomLimit = Math.max(6, Math.min(12, 12 * Math.sqrt(250 / distanceAcrossScale)));
       return Math.min(zoomLimit, 16 * (Number.isFinite(scale) ? scale : 1));
@@ -1270,8 +1289,8 @@
     const polygons = leaf instanceof L.Polygon ? [leaf] : nearby.get(`${Math.floor(point.x / 128)},${Math.floor(point.y / 128)}`) || [];
     polygons.forEach(polygon => {
       const bounds = polygon.getBounds();
-      const start = map.latLngToContainerPoint(bounds.getNorthWest());
-      const end = map.latLngToContainerPoint(bounds.getSouthEast());
+      const start = view.latLngToContainerPoint(bounds.getNorthWest());
+      const end = view.latLngToContainerPoint(bounds.getSouthEast());
       const distance = point ? Math.hypot(Math.max(start.x - point.x, 0, point.x - end.x), Math.max(start.y - point.y, 0, point.y - end.y)) : 0;
       const size = Math.min(end.x - start.x, end.y - start.y);
       if (size < 24) return;
@@ -1293,15 +1312,15 @@
   const DISPLAY_CHECKPOINT_INTERVAL = 64;
   const DISPLAY_FRAME_BUDGET = 12;
 
-  function* polygonLabelIndex(polygons) {
+  function* polygonLabelIndex(polygons, view = map) {
     const nearby = new Map();
     let checkpoints = 0;
-    if (map.getZoom() < 10) return nearby;
-    const viewport = map.getSize();
+    if (view.getZoom() < 10) return nearby;
+    const viewport = view.getSize();
     for (const polygon of polygons) {
       const bounds = polygon.getBounds();
-      const start = map.latLngToContainerPoint(bounds.getNorthWest());
-      const end = map.latLngToContainerPoint(bounds.getSouthEast());
+      const start = view.latLngToContainerPoint(bounds.getNorthWest());
+      const end = view.latLngToContainerPoint(bounds.getSouthEast());
       const left = Math.floor(Math.max(-128, start.x - 24) / 128);
       const right = Math.floor(Math.min(viewport.x + 128, end.x + 24) / 128);
       const top = Math.floor(Math.max(-128, start.y - 24) / 128);
@@ -1318,8 +1337,8 @@
     return nearby;
   }
 
-  function siteLabelSize() {
-    const size = Math.max(7, Math.min(14, 14 * Math.pow(500 / mapScaleDistance(), .16)));
+  function siteLabelSize(distance = mapScaleDistance()) {
+    const size = Math.max(7, Math.min(14, 14 * Math.pow(500 / distance, .16)));
     return Math.round(size * 10) / 10;
   }
 
@@ -1382,7 +1401,7 @@
   window.addEventListener('resize', () => kmlLabelDimensions.clear());
   document.fonts?.addEventListener('loadingdone', () => kmlLabelDimensions.clear());
 
-  function updateKmlLabel(leaf, siteFontSize = null) {
+  function updateKmlLabel(leaf, siteFontSize = null, onSelect = null) {
     if (!leaf.feature?.kml) return;
     const name = String(leaf.feature.properties.name ?? '').trim();
     const style = leaf.feature.style || {};
@@ -1407,6 +1426,7 @@
     text.textContent = name;
     text.addEventListener('click', (event) => {
       L.DomEvent.stopPropagation(event);
+      if (onSelect) { onSelect(); return; }
       if (pmBusy()) return;
       selectLeaf(leaf, { fromMap: true });
       openPopup(leaf);
@@ -1428,10 +1448,9 @@
     }
   }
 
-  function* placeSiteLabels(lyr) {
+  function* placeSiteLabels(lyr, { view = map, visible = uncoveredMapRect(), selectedLeaf = state.selected } = {}) {
     let checkpoints = 0;
-    const mapRect = map.getContainer().getBoundingClientRect();
-    const visible = uncoveredMapRect();
+    const mapRect = view.getContainer().getBoundingClientRect();
     const area = {
       left: visible.left - mapRect.left + 8,
       top: visible.top - mapRect.top + 8,
@@ -1451,14 +1470,14 @@
       if (isPointLeaf(leaf) && leaf.getTooltip()?.options.className.includes('kml-site-label')) sites.push(leaf);
       if (++checkpoints % DISPLAY_CHECKPOINT_INTERVAL === 0) yield;
     }
-    sites.sort((first, second) => Number(second === state.selected) - Number(first === state.selected));
+    sites.sort((first, second) => Number(second === selectedLeaf) - Number(first === selectedLeaf));
     const measured = [];
     for (const leaf of sites) {
       const tooltip = leaf.getTooltip();
       const element = tooltip.getElement();
-      if (element && map.hasLayer(tooltip)) {
+      if (element && view.hasLayer(tooltip)) {
         const size = tooltip._measureLabel();
-        measured.push({ leaf, tooltip, element, point: map.latLngToContainerPoint(leaf.getLatLng()), width: size.x, height: size.y });
+        measured.push({ leaf, tooltip, element, point: view.latLngToContainerPoint(leaf.getLatLng()), width: size.x, height: size.y });
       } else if (element) {
         tooltip._setLabelVisible(false);
       }
@@ -1476,7 +1495,7 @@
         if (rectangle.left < area.left || rectangle.right > area.right || rectangle.top < area.top || rectangle.bottom > area.bottom) return false;
         return cells(rectangle).every(key => (occupied.get(key) || []).every(other =>
           rectangle.right <= other.left || rectangle.left >= other.right || rectangle.bottom <= other.top || rectangle.top >= other.bottom));
-      }) || (leaf === state.selected ? choices[0] : null);
+      }) || (leaf === selectedLeaf ? choices[0] : null);
       tooltip._setLabelVisible(!!placement);
       const visibility = placement ? '' : 'hidden';
       if (element.style.visibility !== visibility) element.style.visibility = visibility;
@@ -1499,7 +1518,7 @@
       const tooltip = singleCharacterLabel(leaf) && leaf.getTooltip();
       const element = tooltip && tooltip.getElement();
       if (element) {
-        const position = map.layerPointToContainerPoint(L.DomUtil.getPosition(element));
+        const position = view.layerPointToContainerPoint(L.DomUtil.getPosition(element));
         const size = tooltip._measureLabel();
         letters.push({ tooltip, element, rectangle: { left: position.x - 1, top: position.y - 1,
           right: position.x + size.x + 1, bottom: position.y + size.y + 1 } });
@@ -1528,6 +1547,7 @@
     P: ['NR', '1800'], Y: ['NR', '2100'], U: ['NR', '700'],
     F: ['LTE', '700'], E: ['LTE', '1800'], J: ['LTE', '2100'], A: ['LTE', '2600'],
     B: ['LTE', '2600'], H: ['LTE', '850e'], K: ['LTE', '1800'],
+    G: ['Concept', null],
   };
 
   function technologyIndex(lyr) {
@@ -1995,28 +2015,35 @@
       lyr.technologyIndex = null;
       if (lyr.technologyDigits !== null) scheduleMapDisplay();
     }
-    const st = (leaf.feature && leaf.feature.style) || {};
     const selected = state.selected === leaf;
     leaf._displaySelected = selected;
+    const style = featureAppearance(leaf, { color: lyr.color, selected });
+    leaf.setStyle(style);
+    if (isPointLeaf(leaf) && leaf.getRadius() !== style.radius) leaf.setRadius(style.radius);
+    updateKmlLabel(leaf);
+  }
+
+  function featureAppearance(leaf, { color = '#2563eb', selected = false, zoom = map.getZoom() } = {}) {
+    const st = leaf.feature?.style || {};
     const point = isPointLeaf(leaf);
     const num = (v, d) => (v === undefined || v === null || v === '' || isNaN(Number(v)) ? d : Number(v));
     let style;
     if (point) {
-      const radius = pointRadius(leaf);
+      const radius = pointRadius(leaf, zoom);
       style = {
         radius: selected ? 9 : radius, color: selected ? '#facc15' : '#ffffff', weight: selected ? 3 : radius / 4,
-        fillColor: st['marker-color'] || st['icon-color'] || lyr.color,
+        fillColor: st['marker-color'] || st['icon-color'] || color,
         fillOpacity: num(st['icon-opacity'], 0.95), opacity: num(st['icon-opacity'], 1), fill: true,
       };
     } else if (leaf instanceof L.Polygon) {
       style = {
-        color: selected ? '#facc15' : st.stroke || lyr.color, weight: selected ? 4 : num(st['stroke-width'], 2),
-        opacity: num(st['stroke-opacity'], 1), fill: true, fillColor: st.fill || lyr.color,
+        color: selected ? '#facc15' : st.stroke || color, weight: selected ? 4 : num(st['stroke-width'], 2),
+        opacity: num(st['stroke-opacity'], 1), fill: true, fillColor: st.fill || color,
         fillOpacity: num(st['fill-opacity'], 0.25),
       };
     } else {
       style = {
-        color: selected ? '#facc15' : st.stroke || lyr.color, weight: selected ? 5 : num(st['stroke-width'], 3),
+        color: selected ? '#facc15' : st.stroke || color, weight: selected ? 5 : num(st['stroke-width'], 3),
         opacity: num(st['stroke-opacity'], 1), fill: false,
       };
     }
@@ -2025,10 +2052,9 @@
       style.opacity = selected ? 1 : 0;
       style.weight = selected ? 3 : 0;
     }
-    leaf.setStyle(style);
-    if (point && leaf.getRadius() !== style.radius) leaf.setRadius(style.radius);
-    updateKmlLabel(leaf);
+    return style;
   }
+  window.KmlRendering = { appearance: featureAppearance, updateLabel: updateKmlLabel, singleCharacterLabel, polygonLabelSize, polygonLabelIndex, siteLabelSize, placeLabels: placeSiteLabels };
 
   function wireLeaf(lyr, leaf) {
     leaf._glayer = lyr;
@@ -3521,7 +3547,7 @@
     const choices = [];
     const groups = [];
     const unknown = [...technologyIndex(lyr).available].filter(code => !TECHNOLOGY_DIGITS[code]).sort();
-    for (const type of ['LTE', 'NR', ...(unknown.length ? ['Unmapped'] : [])]) {
+    for (const type of ['LTE', 'NR', 'Concept', ...(unknown.length ? ['Unmapped'] : [])]) {
       const fieldset = document.createElement('fieldset');
       const legend = document.createElement('legend');
       const group = makeChoice(type, type);
@@ -3530,7 +3556,7 @@
       const codes = type === 'Unmapped' ? unknown : Object.keys(TECHNOLOGY_DIGITS).filter(code => TECHNOLOGY_DIGITS[code][0] === type);
       const members = codes.map(code => {
         const band = TECHNOLOGY_DIGITS[code]?.[1];
-        const choice = makeChoice(band ? `${code} · ${band} MHz` : code, code);
+        const choice = makeChoice(type === 'Concept' ? `${code} · Concept` : band ? `${code} · ${band} MHz` : code, code);
         choices.push(choice.input);
         fieldset.appendChild(choice.label);
         return choice.input;
@@ -5067,7 +5093,7 @@
       map.getContainer().classList.toggle('compact-controls', compact);
       resetMapToolbars.forEach(reset => reset());
     }
-    const scalePosition = !addressMobile.matches && (visibleWidth < 800 || visibleHeight < 440) ? 'bottomright' : 'bottomleft';
+    const scalePosition = !mobileControls.matches && (visibleWidth < 800 || visibleHeight < 440) ? 'bottomright' : 'bottomleft';
     if (scaleControl.getPosition() !== scalePosition) scaleControl.setPosition(scalePosition);
     fitInitialMapView();
     scheduleMapDisplay();

@@ -64,7 +64,7 @@
         if (!window.PIXI) throw new Error('WebGL renderer unavailable.');
         this._gpu = new PIXI.Renderer({
           width: 1, height: 1, backgroundAlpha: 0, antialias: true,
-          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          resolution: Math.min(window.devicePixelRatio || 1, this.options.maxResolution || 2),
           autoDensity: true, powerPreference: 'high-performance',
         });
       } catch {

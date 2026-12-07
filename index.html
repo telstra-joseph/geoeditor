@@ -61,6 +61,7 @@
     <button id="btnDlAll" class="primary" title="Download every layer"><i data-lucide="download" class="action-icon" aria-hidden="true"></i> All layers</button>
     <button id="btnDownload" type="button" class="primary" title="Download layers" aria-label="Download" aria-haspopup="dialog" disabled><i data-lucide="download" class="action-icon" aria-hidden="true"></i><span class="button-label">Download</span></button>
     <button id="btnSession" type="button" title="Session" aria-label="Session" aria-haspopup="dialog" disabled><i data-lucide="save" class="action-icon" aria-hidden="true"></i><span class="button-label">Session</span></button>
+    <button id="btnLargeFiles" type="button" title="Large-file mode (experimental)" aria-label="Large files" aria-haspopup="dialog"><i data-lucide="hard-drive" class="action-icon" aria-hidden="true"></i><span class="button-label">Large files</span></button>
     <button id="btnTheme" type="button" title="Switch theme" aria-label="Switch theme" aria-pressed="false"><i data-lucide="moon" class="action-icon" aria-hidden="true"></i></button>
     </div>
   </header>
@@ -147,6 +148,36 @@
 
   <div id="dropOverlay">Drop to load</div>
   <div id="toasts"></div>
+
+  <dialog id="largeFileDlg" class="large-file-dialog" aria-labelledby="largeFileTitle">
+    <header class="large-file-heading">
+      <h2 id="largeFileTitle">Large-file mode <small>Experimental</small></h2>
+      <button id="largePersist" type="button" title="Request persistent disk storage" aria-label="Request persistent disk storage"><i data-lucide="shield-check" class="action-icon" aria-hidden="true"></i></button>
+      <button id="largeClose" type="button" title="Close large-file mode" aria-label="Close large-file mode"><i data-lucide="x" class="action-icon" aria-hidden="true"></i></button>
+    </header>
+    <div class="large-file-toolbar">
+      <button id="largeUpload" type="button" title="Import KML or KMZ to disk"><i data-lucide="upload" class="action-icon" aria-hidden="true"></i>Import</button>
+      <input id="largeInput" type="file" accept=".kml,.kmz,.zip" aria-label="Import large KML or KMZ" hidden>
+      <select id="largeDatasets" aria-label="Stored large-file dataset"><button type="button"><selectedcontent></selectedcontent></button><option value="">Stored datasets</option></select>
+      <button id="largeDelete" type="button" title="Delete stored datasets" aria-label="Delete stored datasets" disabled><i data-lucide="trash-2" class="action-icon" aria-hidden="true"></i></button>
+      <button id="largeFit" type="button" title="Zoom to dataset" aria-label="Zoom to dataset" disabled><i data-lucide="locate-fixed" class="action-icon" aria-hidden="true"></i></button>
+      <label>Cache <select id="largeBudget" aria-label="Geometry cache"><button type="button"><selectedcontent></selectedcontent></button><option value="4">4 MiB</option><option value="8" selected>8 MiB</option><option value="16">16 MiB</option><option value="32">32 MiB</option></select></label>
+      <select id="largeTechnology" aria-label="Technology filter"><button type="button"><selectedcontent></selectedcontent></button><option value="">All technologies</option></select>
+      <input id="largeSearch" type="search" aria-label="Search large-file attributes" placeholder="Filter attributes">
+      <select id="largeFormat" aria-label="Large-file export format"><button type="button"><selectedcontent></selectedcontent></button><option value="kml">KML</option><option value="kmz">KMZ</option><option value="geojson">GeoJSON</option><option value="csv">CSV</option></select>
+      <button id="largeExport" type="button" title="Export complete dataset" aria-label="Export complete dataset" disabled><i data-lucide="download" class="action-icon" aria-hidden="true"></i></button>
+      <button id="largeCancel" type="button" title="Cancel operation" aria-label="Cancel operation" hidden><i data-lucide="x" class="action-icon" aria-hidden="true"></i></button>
+    </div>
+    <div class="large-file-status"><output id="largeStatus">Choose a KML or KMZ file.</output><label><input id="largeShowHidden" type="checkbox" disabled>Show hidden</label><progress id="largeProgress" max="1" value="0" hidden aria-label="Large-file operation progress"></progress></div>
+    <div id="largeMap"></div>
+    <div class="large-file-table"><table id="largeTable"><thead><tr><th scope="col">#</th><th scope="col">Attributes</th></tr></thead><tbody></tbody></table></div>
+    <footer class="large-file-footer"><output id="largeMetrics"></output><button id="largePrev" type="button" title="Previous page" aria-label="Previous page" disabled><i data-lucide="chevron-left" class="action-icon" aria-hidden="true"></i></button><span id="largePage">0 / 0</span><button id="largeNext" type="button" title="Next page" aria-label="Next page" disabled><i data-lucide="chevron-right" class="action-icon" aria-hidden="true"></i></button></footer>
+  </dialog>
+
+  <dialog id="largeDatasetDlg" aria-labelledby="largeDatasetTitle">
+    <header class="large-dataset-heading"><h3 id="largeDatasetTitle">Stored datasets</h3><button id="largeDatasetClose" type="button" title="Close stored datasets" aria-label="Close stored datasets"><i data-lucide="x" class="action-icon" aria-hidden="true"></i></button></header>
+    <div id="largeDatasetList"></div>
+  </dialog>
 
   <dialog id="aboutDlg" aria-labelledby="aboutTitle">
     <div class="about-titlebar">
@@ -288,7 +319,7 @@
             </label>
             <label>Legend sort column
               <select id="shapefileLegendField"></select>
-              <small>Text sorts naturally and case-insensitively; numbers sort numerically. Each category uses its smallest non-empty value in this column. Empty values sort last in both directions; ties keep their original order. The sort column does not need to be exported. Only the legend order changes.</small>
+              <small>Text sorts naturally and case-insensitively. A to Z puts letters and digits before punctuation and symbols at the same position. Each category uses its smallest non-empty value in this column. Empty values sort last in both directions; ties keep their original order. The sort column does not need to be exported. Only the legend order changes.</small>
             </label>
           </div>
           <label>Import QGIS style (.qml)
@@ -355,6 +386,7 @@
   <script src="lib/jszip.js"></script>
   <script src="lib/shp.js"></script>
   <script src="lib/togeojson.js"></script>
+  <script src="js/name-sort.js"></script>
   <script src="js/qgis-style.js"></script>
   <script src="js/shapefile-writer.js"></script>
   <script src="lib/lucide.js"></script>
@@ -373,5 +405,6 @@
   <script src="js/spatial-core.js"></script>
   <script src="js/spatial-queries.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/large-file.js"></script>
 </body>
 </html>

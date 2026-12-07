@@ -23,7 +23,7 @@
         let result;
         if (type === 'number') result = Number(firstValue) - Number(secondValue);
         else if (type === 'boolean') result = Number(Boolean(firstValue)) - Number(Boolean(secondValue));
-        else result = String(firstValue).localeCompare(String(secondValue), undefined, { numeric: true, sensitivity: 'base' });
+        else result = NameSort.compare(firstValue, secondValue);
         return result ? result * (direction === 'asc' ? 1 : -1) : first.index - second.index;
       });
     }
