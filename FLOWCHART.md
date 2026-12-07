@@ -18,7 +18,7 @@ flowchart LR
         UI["index.html and style.css<br/>responsive toolbar, collapsible sidebar,<br/>map, table, help and About dialogs"]
         App["app.js<br/>layers, import, table, undo and redo,<br/>bulk paste, delete, polygon styling, export"]
         TableCore["table-core.js<br/>filter and sort attribute rows"]
-        NameSort["name-sort.js<br/>shared natural text order"]
+        NameSort["name-sort.js<br/>shared Excel-style text order"]
         Writer["shapefile-writer.js<br/>SHP, SHX, DBF, PRJ, CPG, category QML"]
         Style["qgis-style.js<br/>read, validate, merge, edit QML"]
         Tasks["background-tasks.js<br/>start, cancel, terminate or fall back"]
@@ -295,7 +295,7 @@ flowchart TD
     Render --> Note["Filtering does not delete features<br/>bulk deletion still uses the whole layer"]
 ```
 
-Workers return the same folder filtering and order as the local path. The attribute table and QGIS legend share case-insensitive natural text sorting: A to Z puts letters and digits before punctuation and symbols at the same position (`Aland` before `A-land`, `Area2` before `Area10`). Empty values stay last, and ties retain their original order in either direction. Missing worker support or a startup failure falls back to local query processing. Table DOM rendering remains on the main thread.
+Workers return the same folder filtering and order as the local path. The attribute table and QGIS legend share Excel-style text sorting: case-insensitive, character by character, with spaces before letters. Apostrophes and hyphens are ignored except that a hyphen breaks otherwise equal ties (`Aland` before `A-land`). Number columns sort numerically. Empty values stay last, and ties retain their original order in either direction. Missing worker support or a startup failure falls back to local query processing. Table DOM rendering remains on the main thread.
 
 ## Background Processing Lifecycle
 

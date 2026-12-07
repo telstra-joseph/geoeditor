@@ -1,21 +1,23 @@
 (() => {
   'use strict';
 
-  const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-  const symbols = /[\p{P}\p{S}\p{Z}]/u;
-  const tokens = (value) => String(value).normalize('NFC').match(/[0-9]+|\P{M}\p{M}*|\p{M}+/gu) || [];
+  const collator = new Intl.Collator('en', { sensitivity: 'base' });
+  const excelOrder = new Map(Array.from('0123456789 !"#$%&()*,./:;?@[\\]^_`{|}~+<=>', (char, index) => [char, index]));
 
   function compare(first, second) {
-    const a = tokens(first);
-    const b = tokens(second);
-    for (let i = 0; i < Math.min(a.length, b.length); i++) {
-      const aSymbol = symbols.test(a[i]);
-      const bSymbol = symbols.test(b[i]);
-      if (aSymbol !== bSymbol) return aSymbol ? 1 : -1;
-      const result = collator.compare(a[i], b[i]);
+    const a = String(first).normalize('NFC');
+    const b = String(second).normalize('NFC');
+    const aKey = Array.from(a.replace(/['-]/g, ''));
+    const bKey = Array.from(b.replace(/['-]/g, ''));
+    for (let i = 0; i < Math.min(aKey.length, bKey.length); i++) {
+      const aRank = excelOrder.get(aKey[i]);
+      const bRank = excelOrder.get(bKey[i]);
+      const result = aRank === undefined && bRank === undefined
+        ? collator.compare(aKey[i], bKey[i])
+        : (aRank ?? excelOrder.size) - (bRank ?? excelOrder.size);
       if (result) return result;
     }
-    return a.length - b.length;
+    return aKey.length - bKey.length || (a.match(/-/g)?.length ?? 0) - (b.match(/-/g)?.length ?? 0);
   }
 
   globalThis.NameSort = { compare };

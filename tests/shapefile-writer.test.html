@@ -259,7 +259,7 @@
       });
       assert(QgisStyle.read(original).entries[0].category.getAttribute('value') === 'NSW', 'Rejected import mutated source');
     });
-    test('Legend names sort ascending/descending naturally, with empty values last and unchanged shapefile records', () => {
+    test('Legend names use Excel text order with empty values last and unchanged shapefile records', () => {
       const features = ['Zulu', 'Area 10', 'alpha', 'Area 2', 'A-land', 'Aland', '-Area', null].map((name) => point({ SA2_NAME21: name }));
       const write = (direction) => ShapefileWriter.writeShapefiles('names', features, ['SA2_NAME21'], {}, {
         categoryField: 'SA2_NAME21', legendSort: direction ? { field: 'SA2_NAME21', direction } : null,
@@ -269,20 +269,24 @@
       const descending = write('desc');
       const values = (out) => QgisStyle.read(xml(out, 'names.qml')).entries.map((entry) => entry.category.getAttribute('value')).join();
       assert(values(original) === 'Zulu,Area 10,alpha,Area 2,A-land,Aland,-Area,NULL', 'Default legend order changed');
-      assert(values(ascending) === 'Aland,alpha,Area 2,Area 10,A-land,Zulu,-Area,NULL', 'Ascending text order incorrect');
-      assert(values(descending) === '-Area,Zulu,A-land,Area 10,Area 2,alpha,Aland,NULL', 'Descending text order incorrect');
+      assert(values(ascending) === 'Aland,A-land,alpha,-Area,Area 10,Area 2,Zulu,NULL', 'Ascending text order incorrect');
+      assert(values(descending) === 'Zulu,Area 2,Area 10,-Area,alpha,A-land,Aland,NULL', 'Descending text order incorrect');
       original.files.filter((file) => !file.name.endsWith('.qml')).forEach((file) => {
         const sorted = ascending.files.find((item) => item.name === file.name).data;
         assert(file.data.length === sorted.length && file.data.every((byte, i) => byte === sorted[i]), 'Legend sorting changed shapefile data');
       });
-      test('Attribute table sorts letters before symbols at the same position without losing natural numeric order or stable ties', () => {
-        const names = ['A-land', 'aland', 'Area10', 'Area2', 'Aland', '#Area', '', 'A'];
+      test('Attribute table matches Excel word order for LGA names and compares text digits character by character', () => {
+        const names = [
+          'Northam', 'Flinders Ranges', 'Mid-Western', 'A-land', 'Area2', 'Break O\'Day',
+          'Northern Areas', 'Flinders (Tas)', 'Mid Murray', 'Aland', 'Area100', 'Break Oday',
+          'North Burnett', 'Mid-Coast', 'aland', 'Area11', 'Flinders (Qld)', 'North Sydney', '',
+        ];
         const rows = names.map((name, index) => ({ index, properties: { name } }));
         const order = (direction) => TableCore.query({
           rows, fields: ['name'], types: { name: 'string' }, filter: '', sort: { field: 'name', direction }, folders: [],
         }).map(index => names[index]).join('|');
-        assert(order('asc') === 'A|aland|Aland|Area2|Area10|A-land|#Area|', 'Wrong ascending table order');
-        assert(order('desc') === '#Area|A-land|Area10|Area2|aland|Aland|A|', 'Wrong descending table order');
+        assert(order('asc') === "Aland|aland|A-land|Area100|Area11|Area2|Break O'Day|Break Oday|Flinders (Qld)|Flinders (Tas)|Flinders Ranges|Mid Murray|Mid-Coast|Mid-Western|North Burnett|North Sydney|Northam|Northern Areas|", 'Wrong ascending table order');
+        assert(order('desc') === "Northern Areas|Northam|North Sydney|North Burnett|Mid-Western|Mid-Coast|Mid Murray|Flinders Ranges|Flinders (Tas)|Flinders (Qld)|Break O'Day|Break Oday|Area2|Area11|Area100|A-land|Aland|aland|", 'Wrong descending table order');
       });
     });
     test('Legend numeric and boolean sort columns can be excluded from exported attributes', () => {
@@ -311,12 +315,12 @@
       });
       assert(JSON.stringify(features) === snapshot, 'Sorting mutated source features');
     });
-    test('Mixed values in a text column use a consistent natural-text comparison', () => {
+    test('Mixed values in a text column use a consistent Excel text comparison', () => {
       const features = [-2, '-1', -10].map((rank, i) => point({ category: String(i), rank }));
       const out = ShapefileWriter.writeShapefiles('mixed-text', features, ['category'], { rank: 'string' }, {
         categoryField: 'category', legendSort: { field: 'rank', direction: 'asc' },
       });
-      assert(QgisStyle.read(xml(out, 'mixed-text.qml')).entries.map((entry) => entry.label).join() === '1,0,2', 'Text column comparison depends on runtime value types');
+      assert(QgisStyle.read(xml(out, 'mixed-text.qml')).entries.map((entry) => entry.label).join() === '1,2,0', 'Text column comparison depends on runtime value types');
     });
     test('Reordered categories keep colours, shapes, labels, opacity and visibility attached to their values', () => {
       const features = ['B', 'A'].map((category) => point({ category }));
