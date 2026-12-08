@@ -100,6 +100,8 @@ flowchart TD
 
 Folder metadata, counts and source visibility are retained during import. The sidebar indexes parent-child relationships once and builds collapsed descendants only when expanded, avoiding eager creation of every folder control in large KML/KMZ files.
 
+Worker imports send acknowledged batches of at most 1,000 features and normally at most 50,000 vertices; a larger feature travels alone. Shapefile layers keep editable coordinates in Leaflet without also retaining the imported GeoJSON coordinates. At overview zoom, WebGL uses pixel-simplified dense shapefile rings without changing data used for edits or exports.
+
 ## 3. Editing
 
 ```mermaid

@@ -4043,7 +4043,7 @@
 
   /* ---------- import ---------- */
   let importQueue = Promise.resolve();
-  const IMPORT_WORKER_PROTOCOL = 3;
+  const IMPORT_WORKER_PROTOCOL = 4;
   let importWorkersEnabled = typeof Worker === 'function' && /^https?:$/.test(new URL(document.baseURI).protocol);
   const paintImport = async (signal) => {
     signal.throwIfAborted();
@@ -4175,7 +4175,12 @@
       const batch = L.geoJSON(features[offset], {
         renderer: vectorRenderer, pointToLayer: lyr.group.options.pointToLayer,
       });
-      batch.eachLayer(leaf => { wireLeaf(lyr, leaf); lyr.group.addLayer(leaf); });
+      batch.eachLayer(leaf => {
+        // Leaflet holds the editable coordinates and rebuilds geometry in toGeoJSON.
+        if (lyr.format === 'shp') leaf.feature.geometry = null;
+        wireLeaf(lyr, leaf);
+        lyr.group.addLayer(leaf);
+      });
       if (performance.now() - sliceStart >= 8 || offset + 1 >= features.length) {
         report((offset + 1) / features.length);
         await paintImport(context.signal);
@@ -4309,6 +4314,7 @@
   }
 
   async function loadShapefileBuffer(buf, fallbackName, report, context) {
+    if (format === 'shp') fc.features = [];
     report(.35, 'Parsing shapefile');
     await paintImport(context.signal);
     const result = await importStep(() => blockingImportStep(() => shp(buf), context), context.signal);

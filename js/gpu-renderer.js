@@ -12,6 +12,8 @@
     return latlngs.flatMap(polygonGroups);
   };
 
+  const DENSE_SHAPEFILE_RING = 512;
+
   function cloneGeometryData(data, offset) {
     const copy = data.clone();
     copy.holes = data.holes.map(hole => cloneGeometryData(hole, offset));
@@ -322,12 +324,18 @@
       if (closed) {
         let index = 0;
         for (const polygon of polygonGroups(layer._latlngs)) {
-          polygon.forEach((ring, hole) => {
-            const points = layer._rings[index++];
+          let hasExterior = false;
+          for (let hole = 0; hole < polygon.length; hole++) {
+            let points = layer._rings[index++];
+            if (layer._glayer?.format === 'shp' && points.length >= DENSE_SHAPEFILE_RING) {
+              points = L.LineUtil.simplify(points, layer.options.smoothFactor);
+            }
+            if (!hole) hasExterior = points.length >= 3;
+            if (!hasExterior || points.length < 3) continue;
             if (hole) graphic.beginHole();
             graphic.drawPolygon(points.flatMap(point => [point.x, point.y]));
             if (hole) graphic.endHole();
-          });
+          }
         }
       } else {
         for (const part of layer._parts) {

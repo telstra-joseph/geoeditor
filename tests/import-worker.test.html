@@ -37,7 +37,7 @@
 
     function runJob(job, onFeatures) {
       return new Promise((resolve, reject) => {
-        const worker = new Worker('../js/import-worker.js?protocol=3');
+        const worker = new Worker('../js/import-worker.js?protocol=4');
         const output = { layers: [], batches: [], warnings: [], kmlConversions: 0 };
         let current = null;
         const finish = error => {
@@ -642,6 +642,17 @@
         assert(output.batches.join() === '1000,1000,101', 'Unexpected batch sizes');
         assert(output.layers[0].features.at(-1).properties.index === 2100, 'Order changed');
       });
+      await test('Dense feature transfers respect the vertex budget without splitting a feature', async () => {
+        const sizes = [20000, 29000, 51000, 2000, 48000];
+        const features = sizes.map((size, index) => ({
+          ...point({ index }),
+          geometry: { type: 'LineString', coordinates: Array.from({ length: size }, (_, vertex) => [149 + vertex / 1e6, -35]) },
+        }));
+        const output = await runJob({ file: jsonFile(collection(features)) });
+        assert(output.batches.join() === '2,1,2', 'Vertices exceeded the combined budget or a large feature was split');
+        assert(output.layers[0].features.every((feature, index) =>
+          feature.properties.index === index && feature.geometry.coordinates.length === sizes[index]), 'Batching changed geometry or feature order');
+      });
       await test('KML conversion stays in the worker and keeps document name and styles', async () => {
         const output = await runJob({ file: new File([kml], 'styled.kml') });
         const layer = output.layers[0];
@@ -679,8 +690,8 @@
         let posted = 0;
         host.Worker = class {
           constructor(url) {
-            assert(new URL(url).searchParams.get('protocol') === '3', 'Import worker URL does not distinguish protocol versions');
-            host.setTimeout(() => this.onmessage?.({ data: { type: 'ready', protocol: 2 } }), 0);
+            assert(new URL(url).searchParams.get('protocol') === '4', 'Import worker URL does not distinguish protocol versions');
+            host.setTimeout(() => this.onmessage?.({ data: { type: 'ready', protocol: 3 } }), 0);
           }
           postMessage() { posted++; }
           terminate() { terminated++; }
@@ -4363,4 +4374,28 @@
     })();
   </script>
 </body>
-</html>
+</html>      await test('Dense shapefile polygons retain full export geometry and render with fewer vertices', () => withEditor(async host => {
+        const ring = (size, radius) => {
+          const points = Array.from({ length: size }, (_, index) => {
+            const angle = 2 * Math.PI * index / size;
+            return [149 + radius * Math.cos(angle), -35 + radius * Math.sin(angle)];
+          });
+          return [...points, points[0]];
+        };
+        const polygon = { ...point({ name: 'Dense' }), geometry: { type: 'Polygon', coordinates: [ring(4096, 2), ring(1024, .8)] } };
+        const file = await zipFile('dense.zip', ShapefileWriter.writeShapefiles('dense', [polygon], ['name'], {}).files);
+        const source = (await runJob({ file })).layers[0].features[0];
+        const expected = host.L.geoJSON(source).getLayers()[0].toGeoJSON(false).geometry;
+        const app = host.__geoEditor;
+        await app.handleFiles([file]);
+        const [leaf] = app.state.active.group.getLayers();
+        assert(!leaf.feature.geometry && leaf.feature.properties.name === 'Dense', 'Import retained duplicate coordinates or lost the DBF attribute');
+        assert(JSON.stringify(leaf.toGeoJSON(false).geometry) === JSON.stringify(expected), 'Display simplification changed exported coordinates');
+        const renderer = app.state.active.group.options.renderer;
+        if (renderer._gpu) {
+          for (let attempt = 0; attempt < 20 && !renderer._graphics.get(host.L.stamp(leaf)); attempt++) await pause();
+          const shape = renderer._graphics.get(host.L.stamp(leaf))?.geometry.graphicsData[0];
+          assert(shape?.holes.length === 1, 'Dense polygon exterior or hole was lost in WebGL');
+          assert(shape.shape.points.length / 2 < 512 && shape.holes[0].shape.points.length / 2 < 512, 'WebGL retained dense rings at preview scale');
+        }
+      }));

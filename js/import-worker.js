@@ -10,8 +10,20 @@ const exchange = message => new Promise(resolve => {
   postMessage(message);
 });
 
+const MAX_BATCH_FEATURES = 1000;
+const MAX_BATCH_VERTICES = 50000;
+
+function vertexCount({ type, coordinates }) {
+  if (type === 'Point') return 1;
+  if (type === 'LineString') return coordinates.length;
+  const countParts = parts => parts.reduce((count, part) => count + part.length, 0);
+  if (type === 'MultiPolygon') return coordinates.reduce((count, polygon) => count + countParts(polygon), 0);
+  return countParts(coordinates);
+}
+
 async function streamCollection(collection, name, format, index = 0, total = 1) {
   const prepared = ImportCore.prepare(collection, format);
+  collection.features = [];
   const { features, ...metadata } = prepared;
   if (!features.length) {
     postMessage({ type: 'warning', message: `"${name}" contains no features with geometry.`, kind: 'warn' });
@@ -22,13 +34,22 @@ async function streamCollection(collection, name, format, index = 0, total = 1) 
     return;
   }
   await exchange({ type: 'layer', name, format, metadata: { ...metadata, count: features.length } });
-  for (let offset = 0; offset < features.length; offset += 1000) {
-    const end = Math.min(offset + 1000, features.length);
+  for (let offset = 0; offset < features.length;) {
+    let end = offset;
+    let vertices = 0;
+    while (end < features.length && end - offset < MAX_BATCH_FEATURES) {
+      const count = vertexCount(features[end].geometry);
+      if (end > offset && vertices + count > MAX_BATCH_VERTICES) break;
+      vertices += count;
+      end++;
+    }
     await exchange({
       type: 'features', features: features.slice(offset, end),
       start: .55 + .4 * (index + offset / features.length) / total,
       end: .55 + .4 * (index + end / features.length) / total,
     });
+    features.fill(null, offset, end);
+    offset = end;
   }
   await exchange({ type: 'layer-end' });
 }
@@ -134,5 +155,5 @@ import('../lib/xmldom.mjs').then(xml => {
   self.DOMParser = xml.DOMParser;
   self.XMLSerializer = xml.XMLSerializer;
   importScripts('../lib/togeojson.js');
-  postMessage({ type: 'ready', protocol: 3 });
+  postMessage({ type: 'ready', protocol: 4 });
 }).catch(error => { throw error; });
