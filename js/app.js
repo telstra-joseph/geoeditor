@@ -4633,22 +4633,37 @@
     });
   }
 
-  async function exportLayerFiles(lyr, fmt, base, shapefileOptions) {
+  async function exportLayerFiles(lyr, fmt, base, exportOptions) {
     const layer = { name: lyr.name, fields: lyr.fields, types: lyr.types, color: lyr.color,
       kmlFolders: structuredClone(lyr.kmlFolders), features: cleanFeatures(lyr) };
-    const options = shapefileOptions ? { ...shapefileOptions, styles: undefined } : null;
+    const options = fmt === 'shp' && exportOptions ? { ...exportOptions, styles: undefined } : exportOptions;
     const job = { layer, format: fmt, base, options };
     const output = await BackgroundTasks.run('export', job, { fallback: () => ExportCore.generate(job) });
-    if (fmt === 'shp' && shapefileOptions?.styles) {
+    if (fmt === 'shp' && exportOptions?.styles) {
       const decoder = new TextDecoder();
       const encoder = new TextEncoder();
       output.files.filter(file => file.name.endsWith('.qml')).forEach(file => {
         const xml = decoder.decode(file.data);
         const family = QgisStyle.read(xml).family;
-        if (shapefileOptions.styles[family]) file.data = encoder.encode(QgisStyle.merge(xml, shapefileOptions.styles[family], shapefileOptions.categoryField));
+        if (exportOptions.styles[family]) file.data = encoder.encode(QgisStyle.merge(xml, exportOptions.styles[family], exportOptions.categoryField));
       });
     }
     return output;
+  }
+
+  async function askKmzOptions(lyr) {
+    const fields = lyr.fields.map((field, i) => [String(i), field]);
+    const choice = await askForm('KMZ folder and feature names', [
+      { key: 'folder', label: 'Folder column', type: 'select', value: '', options: [['', 'No grouping'], ...fields],
+        hint: 'One folder per distinct value. Features with a blank value stay at the top level.' },
+      { key: 'name', label: 'Feature name column', type: 'select', value: '', options: [['', 'Use existing feature names'], ...fields],
+        hint: 'Blank values keep the existing feature name, if available.' },
+    ], { message: `Layer: “${lyr.name}”`, okLabel: 'Export' });
+    if (!choice) return null;
+    return {
+      folderField: choice.folder === '' ? null : lyr.fields[Number(choice.folder)],
+      nameField: choice.name === '' ? null : lyr.fields[Number(choice.name)],
+    };
   }
 
   async function exportBaseName(lyr, feature = null) {
@@ -4736,19 +4751,17 @@
       used.add(base.toLowerCase());
       exports.push({ lyr, base });
     }
-    const shapefileOptions = new Map();
-    if (fmt === 'shp') {
-      for (const { lyr, base } of exports) {
-        if (!leavesOf(lyr).length) continue;
-        const options = await askShapefileOptions(lyr, base, !!feature);
-        if (!options) return;
-        shapefileOptions.set(lyr, options);
-      }
+    for (const entry of exports) {
+      const { lyr, base } = entry;
+      if (!leavesOf(lyr).length) continue;
+      if (fmt === 'shp') entry.options = await askShapefileOptions(lyr, base, !!feature);
+      else if (fmt === 'kmz' && lyr.format === 'shp' && lyr.fields.length) entry.options = await askKmzOptions(lyr);
+      if (entry.options === null) return;
     }
     const files = [];
     const warnings = [];
-    for (const { lyr, base } of exports) {
-      const out = await exportLayerFiles(lyr, fmt, base, shapefileOptions.get(lyr));
+    for (const { lyr, base, options } of exports) {
+      const out = await exportLayerFiles(lyr, fmt, base, options);
       files.push(...out.files);
       warnings.push(...out.warnings);
     }

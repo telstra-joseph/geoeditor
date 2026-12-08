@@ -302,6 +302,61 @@
           assert(terminated === tasks.length, 'Completed jobs left workers running');
         } finally { host.Worker = NativeWorker; }
       }));
+      await test('Shapefile KMZ export uses independent folder and feature name columns', () => withEditor(async (host, doc) => {
+        const app = host.__geoEditor;
+        const features = [
+          point({ region: 'NSW & ACT', title: 'River <1>', name: 'Original' }),
+          point({ region: 'NSW & ACT', title: '', name: 'Fallback' }),
+          point({ region: 'VIC', title: 'Melbourne' }),
+          point({ region: '   ', title: 'Top level' }),
+        ];
+        const shape = host.ShapefileWriter.writeShapefiles('kmz-columns', features, ['region', 'title', 'name'], {}).files;
+        const zip = new host.JSZip();
+        shape.forEach(file => zip.file(file.name, file.data));
+        await app.handleFiles([new host.File([await zip.generateAsync({ type: 'uint8array' })], 'kmz-columns.zip')]);
+        const layer = app.state.active;
+        assert(layer.format === 'shp', 'Fixture did not import as a shapefile');
+        const before = JSON.stringify(layer.group.getLayers().map(leaf => leaf.feature.properties));
+        const originalUrl = host.URL.createObjectURL;
+        const originalClick = host.HTMLAnchorElement.prototype.click;
+        let download;
+        host.URL.createObjectURL = blob => { download = blob; return 'blob:kmz-columns-test'; };
+        host.HTMLAnchorElement.prototype.click = () => {};
+        const waitForOptions = async () => {
+          doc.getElementById('dlgOk').click();
+          for (let i = 0; i < 100 && doc.getElementById('dlgTitle').textContent !== 'KMZ folder and feature names'; i++) await pause();
+          assert(doc.getElementById('dlg').open && doc.getElementById('dlgTitle').textContent === 'KMZ folder and feature names', 'Missing KMZ options dialog');
+        };
+        try {
+          doc.getElementById('fmt').value = 'kmz';
+          const cancelled = app.downloadLayers([layer]);
+          await waitForOptions();
+          doc.getElementById('dlg').close('cancel');
+          await cancelled;
+          assert(!download, 'Cancelling KMZ options still downloaded a file');
+
+          const pending = app.downloadLayers([layer]);
+          await waitForOptions();
+          const [folder, name] = doc.querySelectorAll('#dlgBody select');
+          folder.value = String(layer.fields.indexOf('region'));
+          name.value = String(layer.fields.indexOf('title'));
+          doc.getElementById('dlgOk').click();
+          await pending;
+          const archive = await host.JSZip.loadAsync(await download.arrayBuffer());
+          const xml = new host.DOMParser().parseFromString(await archive.file('doc.kml').async('string'), 'application/xml');
+          assert(!xml.querySelector('parsererror'), 'The exported KML is not well-formed');
+          const names = (node, selector) => [...node.querySelectorAll(selector)].map(el => el.textContent).join('|');
+          const folders = [...xml.querySelectorAll('Document > Folder')];
+          assert(names(xml, 'Folder > name') === 'NSW & ACT|VIC', 'Folder values were not grouped or escaped correctly');
+          assert(names(folders[0], 'Placemark > name') === 'River <1>|Fallback' && names(folders[1], 'Placemark > name') === 'Melbourne', 'Selected feature names or blank-name fallback are wrong');
+          assert(names(xml, 'Document > Placemark > name') === 'Top level', 'Blank folder value did not stay at the top level');
+          assert(xml.querySelector('Folder Placemark Data[name="name"] > value')?.textContent === 'Original', 'Naming dropped the original attribute');
+          assert(JSON.stringify(layer.group.getLayers().map(leaf => leaf.feature.properties)) === before, 'Export changed source attributes');
+        } finally {
+          host.URL.createObjectURL = originalUrl;
+          host.HTMLAnchorElement.prototype.click = originalClick;
+        }
+      }));
       await test('Worker-backed downloads preserve formats, edited QGIS symbols and archive filenames', () => withEditor(async (host, doc) => {
         const app = host.__geoEditor;
         await app.handleFiles([jsonFile(collection([point({ name: 'A, "B"', count: 7 })]), 'worker-export.geojson')]);

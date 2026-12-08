@@ -260,7 +260,10 @@ flowchart TD
     Name -->|"no"| B
     B -->|"Shapefile"| C["Options dialog and ZIP export<br/>see Shapefile export"]
     B -->|"KML"| D["Build one KML document<br/>with layer colours"]
-    B -->|"KMZ"| E["Build KML and compress as doc.kml"]
+    B -->|"KMZ"| KMZ{"Shapefile layer with attributes?"}
+    KMZ -->|"yes"| KMZColumns["Optionally choose folder and feature name columns<br/>group by distinct nonblank values"]
+    KMZColumns --> E["Build KML and compress as doc.kml"]
+    KMZ -->|"no"| E
     B -->|"GeoJSON"| F["Write a FeatureCollection<br/>with all attributes"]
     B -->|"CSV"| CSV["Write attribute columns<br/>and one row per feature"]
     D --> G{"One file or several?"}

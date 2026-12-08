@@ -127,6 +127,8 @@ To export just one feature, use its row's download icon. It uses the current for
 
 Shapefile limits: mixed layers are split into one shapefile per geometry type (`_points`, `_lines`, `_polygons`); column names are limited to 10 ASCII characters; text values to 254 bytes.
 
+When exporting a shapefile layer as **KMZ**, choose a **Folder column** and a **Feature name column** after confirming the filename. Either choice is optional. Each distinct nonblank folder value creates a folder inside the KMZ; blank values stay at the top level. If the selected name value is blank, the feature keeps its existing name, if it has one. These options change only the exported copy.
+
 Export workers generate shapefile binaries, category styles, CSV, KML and GeoJSON, and compress KMZ/ZIP archives. Binary results are transferred back without another buffer copy. Options, Leaflet geometry snapshots, edited QGIS XML merging and the final browser download remain on the main thread. Unsupported or startup-blocked workers fall back to local processing. Workers are created on demand and terminated after completion, cancellation or failure, rather than kept in a permanent pool.
 
 ### Shapefile export options

@@ -34,7 +34,10 @@
     }
   }
 
-  function kml(layer) {
+  function kml(layer, { folderField = null, nameField = null } = {}) {
+    for (const field of [folderField, nameField]) {
+      if (field !== null && !layer.fields.includes(field)) throw new Error(`Unknown KMZ column "${field}".`);
+    }
     const styles = new Map();
     const placemarks = layer.features.map(feature => {
       const style = feature.style || {};
@@ -54,16 +57,18 @@
       }
       if (!styles.has(styleXml)) styles.set(styleXml, 's' + (styles.size + 1));
       const value = field => feature.properties[field] == null ? '' : String(feature.properties[field]);
-      const extra = layer.fields.filter(field => field !== 'name' && field !== 'description' && value(field) !== '');
+      const chosenName = nameField === null ? '' : value(nameField).trim();
+      const name = chosenName || value('name');
+      const extra = layer.fields.filter(field => field !== 'description' && (field !== 'name' || name !== value('name')) && value(field) !== '');
       return '<Placemark>' +
-        (value('name') ? `<name>${xmlEsc(value('name'))}</name>` : '') +
+        (name ? `<name>${xmlEsc(name)}</name>` : '') +
         (value('description') ? `<description>${xmlEsc(value('description'))}</description>` : '') +
         ('visibility' in style ? `<visibility>${style.visibility === false || String(style.visibility) === '0' ? 0 : 1}</visibility>` : '') +
         `<styleUrl>#${styles.get(styleXml)}</styleUrl>` +
         (extra.length ? '<ExtendedData>' + extra.map(field => `<Data name="${xmlEsc(field)}"><value>${xmlEsc(value(field))}</value></Data>`).join('') + '</ExtendedData>' : '') +
         kmlGeometry(feature.geometry) + '</Placemark>';
     });
-    const folders = new Map((layer.kmlFolders || []).map(folder => [folder.id, { folder, children: [], placemarks: [] }]));
+    const folders = new Map((folderField === null ? layer.kmlFolders || [] : []).map(folder => [folder.id, { folder, children: [], placemarks: [] }]));
     const roots = [];
     folders.forEach(node => {
       const parent = folders.get(node.folder.parentId);
@@ -71,6 +76,17 @@
     });
     const ungrouped = [];
     placemarks.forEach((placemark, index) => {
+      if (folderField !== null) {
+        const name = String(layer.features[index].properties[folderField] ?? '').trim();
+        if (!name) { ungrouped.push(placemark); return; }
+        if (!folders.has(name)) {
+          const node = { folder: { name }, children: [], placemarks: [] };
+          folders.set(name, node);
+          roots.push(node);
+        }
+        folders.get(name).placemarks.push(placemark);
+        return;
+      }
       const folderId = [...(layer.features[index].kml?.folderIds || [])].reverse().find(id => folders.has(id));
       (folders.get(folderId)?.placemarks || ungrouped).push(placemark);
     });
@@ -107,7 +123,7 @@
       return { files: output.files, warnings: output.warnings.map(warning => `${layer.name}: ${warning}`) };
     }
     if (format === 'kml') return { files: [{ name: base + '.kml', data: kml(layer) }], warnings };
-    if (format === 'kmz') return { files: [{ name: base + '.kmz', data: await pack([{ name: 'doc.kml', data: kml(layer) }]) }], warnings };
+    if (format === 'kmz') return { files: [{ name: base + '.kmz', data: await pack([{ name: 'doc.kml', data: kml(layer, options ?? undefined) }]) }], warnings };
     if (format === 'csv') return { files: [{ name: base + '.csv', data: csv(layer) }], warnings };
     const collection = { type: 'FeatureCollection', features: layer.features.map(({ type, properties, geometry }) => ({ type, properties, geometry })) };
     return { files: [{ name: base + '.geojson', data: JSON.stringify(collection, null, 2) }], warnings };
